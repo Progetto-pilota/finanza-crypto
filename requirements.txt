@@ -1,8 +1,8 @@
-
 streamlit
 pandas
+numpy
 yfinance
 requests
 streamlit-autorefresh
 SQLAlchemy
-psycopg2-binary
+psycopg[binary]
