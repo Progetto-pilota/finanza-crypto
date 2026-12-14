@@ -229,14 +229,14 @@ with c3:
 
 st.divider()
 
-# --- 4. LAYOUT A DUE COLONNE: SEGNALI A SINISTRA + SIMULATORE IN ALTO A DESTRA ---
-col_sx, col_dx = st.columns([1.75, 1.25])
+# --- 4. LAYOUT A DUE COLONNE: SEGNALI A SINISTRA + SIMULATORE & PORTAFOGLIO A DESTRA ---
+col_sx, col_dx = st.columns([1.65, 1.35])
 
 with col_dx:
     with st.container(border=True):
-        st.subheader("🎮 Simulatore Acquisto / Vendita")
+        st.subheader("🎮 Simulatore & Portafoglio Virtuale")
         if not df_segnali.empty:
-            sim_asset = st.selectbox("Scegli Asset da simulare:", df_segnali["Asset"].tolist(), key="sim_asset")
+            sim_asset = st.selectbox("Scegli Asset:", df_segnali["Asset"].tolist(), key="sim_asset")
             riga_asset = df_segnali[df_segnali["Asset"] == sim_asset].iloc[0]
             prezzo_ingresso = float(riga_asset["Prezzo Attuale"])
             sl_tecnico = float(riga_asset["Stop Loss (Rif. Long)"])
@@ -244,65 +244,103 @@ with col_dx:
 
             c_dir, c_cap = st.columns(2)
             with c_dir:
-                direzione = st.radio("Operazione:", ["🟢 Acquisto (Long)", "🔴 Vendita (Short)"])
+                direzione = st.radio("Operazione:", ["Long", "Short"], format_func=lambda x: "🟢 Acquisto (Long)" if x == "Long" else "🔴 Vendita (Short)")
             with c_cap:
                 capitale = st.number_input("Capitale (€/$):", min_value=10.0, value=1000.0, step=100.0)
-                leva = st.slider("Leva Finanziaria:", min_value=1, max_value=10, value=1)
+                leva = st.slider("Leva:", min_value=1, max_value=10, value=1)
 
             esposizione = capitale * leva
             quantita = esposizione / prezzo_ingresso
 
             distanza_sl = abs(prezzo_ingresso - sl_tecnico)
             distanza_tp = abs(tp_tecnico - prezzo_ingresso)
-            if "Short" in direzione:
+            if direzione == "Short":
                 sl_finale = round(prezzo_ingresso + distanza_sl, 4)
                 tp_finale = round(prezzo_ingresso - distanza_tp, 4)
             else:
                 sl_finale = sl_tecnico
                 tp_finale = tp_tecnico
 
-            var_sim_pct = st.slider("Simula variazione prezzo (%):", min_value=-25.0, max_value=25.0, value=0.0, step=0.5)
-            prezzo_simulato = prezzo_ingresso * (1 + var_sim_pct / 100)
-
-            if "Long" in direzione:
-                pnl_euro = (prezzo_simulato - prezzo_ingresso) * quantita
-                perdita_max_sl = (sl_finale - prezzo_ingresso) * quantita
-                guadagno_max_tp = (tp_finale - prezzo_ingresso) * quantita
-            else:
-                pnl_euro = (prezzo_ingresso - prezzo_simulato) * quantita
-                perdita_max_sl = (prezzo_ingresso - sl_finale) * quantita
-                guadagno_max_tp = (prezzo_ingresso - tp_finale) * quantita
-
-            pnl_pct_capitale = (pnl_euro / capitale) * 100
-
             st.markdown(f"**Prezzo Attuale:** `{prezzo_ingresso}` | **Quantità:** `{quantita:.4f}`")
-            st.metric(
-                label=f"Risultato Simulato a {prezzo_simulato:.2f} ({var_sim_pct:+.1f}%)",
-                value=f"{pnl_euro:+.2f} €/$",
-                delta=f"{pnl_pct_capitale:+.2f}% sul capitale"
-            )
-
+            
             m1, m2 = st.columns(2)
             with m1:
-                st.error(f"🛑 **Stop Loss:** `{sl_finale}`\n\nPerdita: `{perdita_max_sl:.2f}`")
+                st.error(f"🛑 **SL:** `{sl_finale}`")
             with m2:
-                st.success(f"🎯 **Take Profit:** `{tp_finale}`\n\nProfitto: `+{guadagno_max_tp:.2f}`")
+                st.success(f"🎯 **TP:** `{tp_finale}`")
 
-            if sim_asset in dict_grafici and len(dict_grafici[sim_asset]) >= 20:
-                serie_30g = dict_grafici[sim_asset]["Prezzo Chiusura"].tail(30)
-                p_iniziale_30g = float(serie_30g.iloc[0])
-                q_30g = esposizione / p_iniziale_30g
-                if "Long" in direzione:
-                    curva_capitale = capitale + (serie_30g - p_iniziale_30g) * q_30g
+            # PULSANTE PER SALVARE E MONITORARE NEL TEMPO SU SUPABASE
+            if st.button("💾 Apri Posizione Simulata Reale", type="primary", use_container_width=True):
+                try:
+                    nuovo_trade = pd.DataFrame([{
+                        "asset": sim_asset,
+                        "direzione": direzione,
+                        "capitale": float(capitale),
+                        "leva": int(leva),
+                        "prezzo_ingresso": float(prezzo_ingresso),
+                        "stop_loss": float(sl_finale),
+                        "take_profit": float(tp_finale),
+                        "stato": "APERTA"
+                    }])
+                    nuovo_trade.to_sql("simulated_trades", engine, if_exists="append", index=False)
+                    st.toast("✅ Posizione salvata! Verrà monitorata ai prezzi reali.", icon="🚀")
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"Errore salvataggio operazione: {e}")
+
+            st.divider()
+            
+            # --- MONITORAGGIO OPERAZIONI APERTE AI PREZZI REALI ---
+            st.markdown("#### 💼 Le mie Posizioni Simulate Aperte")
+            try:
+                df_trades = pd.read_sql("SELECT * FROM simulated_trades WHERE stato = 'APERTA' ORDER BY created_at DESC", engine)
+                if not df_trades.empty:
+                    mappa_prezzi = dict(zip(df_segnali["Asset"], df_segnali["Prezzo Attuale"]))
+                    
+                    for _, tr in df_trades.iterrows():
+                        p_att = float(mappa_prezzi.get(tr["asset"], tr["prezzo_ingresso"]))
+                        p_ing = float(tr["prezzo_ingresso"])
+                        q_tr = (float(tr["capitale"]) * int(tr["leva"])) / p_ing
+                        
+                        if tr["direzione"] == "Long":
+                            pnl = (p_att - p_ing) * q_tr
+                            colpito_tp = p_att >= float(tr["take_profit"])
+                            colpito_sl = p_att <= float(tr["stop_loss"])
+                        else:
+                            pnl = (p_ing - p_att) * q_tr
+                            colpito_tp = p_att <= float(tr["take_profit"])
+                            colpito_sl = p_att >= float(tr["stop_loss"])
+                            
+                        pnl_pct = (pnl / float(tr["capitale"])) * 100
+                        
+                        if colpito_tp:
+                            badge = "🎯 TARGET RAGGIUNTO!"
+                        elif colpito_sl:
+                            badge = "🛑 STOP LOSS COLPITO!"
+                        else:
+                            badge = "⏳ IN CORSO"
+
+                        with st.container(border=True):
+                            st.markdown(f"**{tr['asset']}** ({tr['direzione']} {tr['leva']}x) — `{badge}`")
+                            st.caption(f"Ingresso: `{p_ing}` → Attuale: `{p_att}` | Cap: `{tr['capitale']}`")
+                            if pnl >= 0:
+                                st.success(f"Profitto Reale: **+{pnl:.2f} €/$ ({pnl_pct:+.2f}%)**")
+                            else:
+                                st.error(f"Perdita Reale: **{pnl:.2f} €/$ ({pnl_pct:+.2f}%)**")
+                                
+                            if st.button("Chiudi Posizione", key=f"close_{tr['id']}"):
+                                from sqlalchemy import text
+                                with engine.begin() as conn:
+                                    conn.execute(text("UPDATE simulated_trades SET stato = 'CHIUSA' WHERE id = :id"), {"id": int(tr["id"])})
+                                st.rerun()
                 else:
-                    curva_capitale = capitale + (p_iniziale_30g - serie_30g) * q_30g
-                st.caption("📉 **Backtest rapido:** Capitale simulato se fossi entrato 30 giorni fa:")
-                st.line_chart(curva_capitale, height=160)
+                    st.info("Nessuna posizione aperta. Clicca su 'Apri Posizione Simulata Reale' qui sopra per iniziare a tracciare un'operazione.")
+            except Exception as e:
+                st.warning(f"Verifica di aver creato la tabella 'simulated_trades' su Supabase: {e}")
 
 with col_sx:
     st.subheader("🎯 Segnali Operativi & Gestione Rischio")
 
-    # --- SELETTORE AUTOMATICO TOP OPPORTUNITÀ (ZERO CALCOLI MANUALI) ---
     if not df_segnali.empty:
         candidati_buy = df_segnali[
             df_segnali["Segnale Settimanale"].str.contains("ACQUISTO|ACCUMULO") | (df_segnali["RSI (14g)"] < 30)
