@@ -16,12 +16,17 @@ st.set_page_config(
 # Refresh automatico ogni 60 secondi
 st_autorefresh(interval=60 * 1000, key="datarefresh")
 
+# Connessione al Database PostgreSQL (Supabase Pooler compatibile)
 @st.cache_resource
 def get_db_engine():
     db_url = st.secrets["DATABASE_URL"]
     if db_url.startswith("postgres://"):
         db_url = db_url.replace("postgres://", "postgresql://", 1)
-    return create_engine(db_url)
+    return create_engine(
+        db_url,
+        connect_args={"prepare_threshold": None},
+        pool_pre_ping=True
+    )
 
 engine = get_db_engine()
 
@@ -150,12 +155,10 @@ df_live = fetch_and_save_data()
 st.header("🧠 Segnali Operativi Calcolati dal Database")
 
 try:
-    # Legge le ultime 500 rilevazioni dal database
     query = "SELECT * FROM market_snapshots ORDER BY timestamp_utc ASC LIMIT 500"
     df_db = pd.read_sql(query, engine)
     
     if not df_db.empty:
-        # Recupera l'ultimo valore Fear & Greed disponibile
         fng_rows = df_db[df_db["simbolo"] == "FNG-INDEX"]
         ultimo_fng = float(fng_rows["valore"].iloc[-1]) if not fng_rows.empty else None
         
@@ -169,7 +172,6 @@ try:
             prezzo_attuale = float(prezzi.iloc[-1])
             n_rilevazioni = len(prezzi)
             
-            # Calcola SMA 20 (o media disponibile se meno di 20 punti)
             sma20 = round(float(prezzi.tail(20).mean()), 4) if n_rilevazioni >= 5 else None
             rsi14 = calcola_rsi(prezzi, period=14)
             
