@@ -29,8 +29,8 @@ def get_db_engine():
 
 engine = get_db_engine()
 
-st.title("📊 Motore di Analisi Settimanale, Livelli ATR & Grafici")
-st.caption(f"Orizzonte: **Investimenti di Settimane (Swing)** | Aggiornamento UTC: **{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')}**")
+st.title("📊 Motore di Analisi Settimanale & Simulatore Trading")
+st.caption(f"Orizzonte: **Settimane (Swing)** | Aggiornamento UTC: **{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')}**")
 
 # --- 1. FUNZIONI DI CALCOLO TECNICO (RSI & ATR) ---
 def calcola_rsi(series, period=14):
@@ -52,7 +52,6 @@ def calcola_atr(hist, period=14):
     tr = pd.concat([high_low, high_close, low_close], axis=1).max(axis=1)
     atr = tr.ewm(alpha=1/period, adjust=False).mean()
     return float(atr.iloc[-1]) if not pd.isna(atr.iloc[-1]) else None
-
 def genera_segnale_settimanale(prezzo, sma20, sma50, rsi, fng_score, vix_val, is_crypto=False):
     punti = 0
     motivi = []
@@ -109,6 +108,7 @@ def genera_segnale_settimanale(prezzo, sma20, sma50, rsi, fng_score, vix_val, is
         verdetto = "🔴 FORTE VENDITA"
         
     return verdetto, " | ".join(motivi) if motivi else "Nessun segnale chiaro"
+
 # --- 2. SCARICAMENTO DATI MACRO, SENTIMENT E STORICO 6 MESI ---
 @st.cache_data(ttl=280)
 def analizza_mercati_settimanali():
@@ -133,7 +133,6 @@ def analizza_mercati_settimanali():
             tnx_val = float(tnx_hist["Close"].iloc[-1])
     except Exception:
         pass
-
     assets = {
         "BTC-USD": ("Bitcoin (BTC/USD)", "Crypto", True),
         "ETH-USD": ("Ethereum (ETH/USD)", "Crypto", True),
@@ -211,7 +210,6 @@ def analizza_mercati_settimanali():
 
 df_segnali, df_db_save, dict_grafici, fng_val, fng_txt, vix, tnx = analizza_mercati_settimanali()
 
-# Salvataggio snapshot nel Database Supabase
 if not df_db_save.empty:
     try:
         df_db_save.to_sql("market_snapshots", engine, if_exists="append", index=False)
@@ -231,30 +229,98 @@ with c3:
 
 st.divider()
 
-# --- 4. TABELLA SEGNALI OPERATIVI + LIVELLI RISCHIO ---
-st.subheader("🎯 Segnali Operativi & Gestione Rischio (Orizzonte Settimane)")
-if not df_segnali.empty:
-    st.dataframe(df_segnali, use_container_width=True, hide_index=True)
-    st.caption("ℹ️ *I livelli Stop Loss (-1.5x ATR) e Take Profit (+3.0x ATR) sono riferimenti tecnici calcolati sulla volatilità giornaliera a 14 giorni per operazioni rialziste (Long).*")
-else:
-    st.warning("Impossibile caricare i dati storici al momento.")
+# --- 4. LAYOUT A DUE COLONNE: SEGNALI A SINISTRA + SIMULATORE IN ALTO A DESTRA ---
+col_sx, col_dx = st.columns([1.75, 1.25])
 
-st.divider()
+with col_dx:
+    with st.container(border=True):
+        st.subheader("🎮 Simulatore Acquisto / Vendita")
+        if not df_segnali.empty:
+            sim_asset = st.selectbox("Scegli Asset da simulare:", df_segnali["Asset"].tolist(), key="sim_asset")
+            riga_asset = df_segnali[df_segnali["Asset"] == sim_asset].iloc[0]
+            prezzo_ingresso = float(riga_asset["Prezzo Attuale"])
+            sl_tecnico = float(riga_asset["Stop Loss (Rif. Long)"])
+            tp_tecnico = float(riga_asset["Take Profit (Rif. Long)"])
 
-# --- 5. GRAFICO INTERATTIVO PREZZO VS MEDIE MOBILI ---
-st.subheader("📈 Analisi Visiva: Prezzo vs Medie Mobili (Ultimi 6 Mesi)")
-if dict_grafici:
-    asset_scelto = st.selectbox("Seleziona l'asset da ispezionare sul grafico:", list(dict_grafici.keys()))
-    st.line_chart(
-        dict_grafici[asset_scelto],
-        color=["#00CC96", "#FFA15A", "#EF553B"]
-    )
-    st.caption("Legenda linee: **Verde** = Prezzo di chiusura | **Arancione** = Media Mobile 20 giorni | **Rosso** = Media Mobile 50 giorni")
+            c_dir, c_cap = st.columns(2)
+            with c_dir:
+                direzione = st.radio("Operazione:", ["🟢 Acquisto (Long)", "🔴 Vendita (Short)"])
+            with c_cap:
+                capitale = st.number_input("Capitale (€/$):", min_value=10.0, value=1000.0, step=100.0)
+                leva = st.slider("Leva Finanziaria:", min_value=1, max_value=10, value=1)
 
-# --- 6. STORICO SEGNALI SALVATI NEL DATABASE ---
-with st.expander("📂 Consulta Storico Salvato nel Database Supabase"):
-    try:
-        df_hist = pd.read_sql("SELECT * FROM market_snapshots ORDER BY timestamp_utc DESC LIMIT 30", engine)
-        st.dataframe(df_hist, use_container_width=True, hide_index=True)
-    except Exception as e:
-        st.write(f"In attesa dati: {e}")
+            esposizione = capitale * leva
+            quantita = esposizione / prezzo_ingresso
+
+            distanza_sl = abs(prezzo_ingresso - sl_tecnico)
+            distanza_tp = abs(tp_tecnico - prezzo_ingresso)
+            if "Short" in direzione:
+                sl_finale = round(prezzo_ingresso + distanza_sl, 4)
+                tp_finale = round(prezzo_ingresso - distanza_tp, 4)
+            else:
+                sl_finale = sl_tecnico
+                tp_finale = tp_tecnico
+
+            var_sim_pct = st.slider("Simula variazione prezzo (%):", min_value=-25.0, max_value=25.0, value=0.0, step=0.5)
+            prezzo_simulato = prezzo_ingresso * (1 + var_sim_pct / 100)
+
+            if "Long" in direzione:
+                pnl_euro = (prezzo_simulato - prezzo_ingresso) * quantita
+                perdita_max_sl = (sl_finale - prezzo_ingresso) * quantita
+                guadagno_max_tp = (tp_finale - prezzo_ingresso) * quantita
+            else:
+                pnl_euro = (prezzo_ingresso - prezzo_simulato) * quantita
+                perdita_max_sl = (prezzo_ingresso - sl_finale) * quantita
+                guadagno_max_tp = (prezzo_ingresso - tp_finale) * quantita
+
+            pnl_pct_capitale = (pnl_euro / capitale) * 100
+
+            st.markdown(f"**Prezzo Attuale:** `{prezzo_ingresso}` | **Quantità:** `{quantita:.4f}`")
+            st.metric(
+                label=f"Risultato Simulato a {prezzo_simulato:.2f} ({var_sim_pct:+.1f}%)",
+                value=f"{pnl_euro:+.2f} €/$",
+                delta=f"{pnl_pct_capitale:+.2f}% sul capitale"
+            )
+
+            m1, m2 = st.columns(2)
+            with m1:
+                st.error(f"🛑 **Stop Loss:** `{sl_finale}`\n\nPerdita: `{perdita_max_sl:.2f}`")
+            with m2:
+                st.success(f"🎯 **Take Profit:** `{tp_finale}`\n\nProfitto: `+{guadagno_max_tp:.2f}`")
+
+            if sim_asset in dict_grafici and len(dict_grafici[sim_asset]) >= 20:
+                serie_30g = dict_grafici[sim_asset]["Prezzo Chiusura"].tail(30)
+                p_iniziale_30g = float(serie_30g.iloc[0])
+                q_30g = esposizione / p_iniziale_30g
+                if "Long" in direzione:
+                    curva_capitale = capitale + (serie_30g - p_iniziale_30g) * q_30g
+                else:
+                    curva_capitale = capitale + (p_iniziale_30g - serie_30g) * q_30g
+                st.caption("📉 **Backtest rapido:** Capitale simulato se fossi entrato 30 giorni fa:")
+                st.line_chart(curva_capitale, height=160)
+
+with col_sx:
+    st.subheader("🎯 Segnali Operativi & Gestione Rischio")
+    if not df_segnali.empty:
+        st.dataframe(df_segnali, use_container_width=True, hide_index=True)
+        st.caption("ℹ️ *Stop Loss (-1.5x ATR) e Take Profit (+3.0x ATR) calcolati sulla volatilità a 14 giorni.*")
+    else:
+        st.warning("Impossibile caricare i dati storici al momento.")
+
+    st.divider()
+
+    st.subheader("📈 Analisi Visiva: Prezzo vs Medie Mobili (Ultimi 6 Mesi)")
+    if dict_grafici:
+        asset_scelto = st.selectbox("Seleziona l'asset da ispezionare sul grafico:", list(dict_grafici.keys()))
+        st.line_chart(
+            dict_grafici[asset_scelto],
+            color=["#00CC96", "#FFA15A", "#EF553B"]
+        )
+        st.caption("Legenda: **Verde** = Prezzo | **Arancione** = SMA 20g | **Rosso** = SMA 50g")
+
+    with st.expander("📂 Consulta Storico Salvato nel Database Supabase"):
+        try:
+            df_hist = pd.read_sql("SELECT * FROM market_snapshots ORDER BY timestamp_utc DESC LIMIT 30", engine)
+            st.dataframe(df_hist, use_container_width=True, hide_index=True)
+        except Exception as e:
+            st.write(f"In attesa dati: {e}")
