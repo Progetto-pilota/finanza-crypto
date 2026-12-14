@@ -301,7 +301,34 @@ with col_dx:
 
 with col_sx:
     st.subheader("🎯 Segnali Operativi & Gestione Rischio")
+
+    # --- SELETTORE AUTOMATICO TOP OPPORTUNITÀ (ZERO CALCOLI MANUALI) ---
     if not df_segnali.empty:
+        candidati_buy = df_segnali[
+            df_segnali["Segnale Settimanale"].str.contains("ACQUISTO|ACCUMULO") | (df_segnali["RSI (14g)"] < 30)
+        ].sort_values(by="RSI (14g)", ascending=True)
+
+        candidati_sell = df_segnali[
+            df_segnali["Segnale Settimanale"].str.contains("VENDITA|ALLEGGERIRE")
+        ].sort_values(by="RSI (14g)", ascending=False)
+
+        box1, box2 = st.columns(2)
+        with box1:
+            st.info("🔍 **Riferimenti Tecnici Rialzisti / Rimbalzo (Top 2):**")
+            if not candidati_buy.empty:
+                for _, row in candidati_buy.head(2).iterrows():
+                    st.write(f"• **{row['Asset']}** (`{row['Prezzo Attuale']}`) → RSI: `{row['RSI (14g)']}` | Target TP: `{row['Take Profit (Rif. Long)']}`")
+            else:
+                st.write("Nessun asset in zona ideale di acquisto oggi (Mercato debole: attendere).")
+
+        with box2:
+            st.warning("⚠️ **Riferimenti Tecnici di Debolezza / Copertura (Top 2):**")
+            if not candidati_sell.empty:
+                for _, row in candidati_sell.head(2).iterrows():
+                    st.write(f"• **{row['Asset']}** (`{row['Prezzo Attuale']}`) → {row['Segnale Settimanale']}")
+            else:
+                st.write("Nessun segnale critico di vendita rilevato.")
+
         st.dataframe(df_segnali, use_container_width=True, hide_index=True)
         st.caption("ℹ️ *Stop Loss (-1.5x ATR) e Take Profit (+3.0x ATR) calcolati sulla volatilità a 14 giorni.*")
     else:
