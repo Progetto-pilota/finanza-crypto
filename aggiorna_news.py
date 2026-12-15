@@ -171,6 +171,16 @@ def scarica_news_titolo(simbolo, api_key):
         })
     return risultati
 
+from concurrent.futures import ThreadPoolExecutor
+
+def traduci_singolo_titolo(testo):
+    if not testo or not testo.strip():
+        return ""
+    try:
+        return GoogleTranslator(source="en", target="it").translate(testo[:300])
+    except Exception:
+        return testo
+
 def genera_json():
     api_key = ottieni_chiave_api()
     tutte_le_news = []
@@ -185,25 +195,14 @@ def genera_json():
             for titolo in TITOLI_DA_MONITORARE:
                 tutte_le_news.extend(scarica_news_titolo(titolo, api_key))
 
-            # Traduce a pacchetti di 10 titoli (max ~1500 caratteri: veloce e senza errori)
-            traduttore = GoogleTranslator(source="en", target="it")
-            for start in range(0, len(tutte_le_news), 10):
-                fetta = tutte_le_news[start : start + 10]
-                testo_unito = "\n".join(
-                    n["titolo"].replace("\n", " ")[:150] for n in fetta
-                )
-                try:
-                    tradotto = traduttore.translate(testo_unito)
-                    if tradotto:
-                        righe = tradotto.split("\n")
-                        if len(righe) == len(fetta):
-                            for idx, t in enumerate(righe):
-                                if t.strip():
-                                    tutte_le_news[start + idx]["titolo"] = (
-                                        t.strip()
-                                    )
-                except Exception:
-                    pass
+            # Traduce tutti i titoli in parallelo (10 alla volta = 1,5 secondi totali)
+            titoli_en = [n["titolo"] for n in tutte_le_news]
+            with ThreadPoolExecutor(max_workers=10) as executor:
+                titoli_it = list(executor.map(traduci_singolo_titolo, titoli_en))
+
+            for idx, t in enumerate(titoli_it):
+                if t:
+                    tutte_le_news[idx]["titolo"] = t
 
         except Exception as e:
             errore_rilevato = f"Errore chiamata Finnhub: {str(e)}"
