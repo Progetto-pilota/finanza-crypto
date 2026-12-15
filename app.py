@@ -201,6 +201,8 @@ def analizza_mercati_settimanali():
            "AMZN": ("Amazon (AMZN)", "Azioni USA", False),
            "META": ("Meta (META)", "Azioni USA", False),
            "GOOGL": ("Alphabet / Google (GOOGL)", "Azioni USA", False),
+           "GE": ("GE Aerospace (GE)", "Aerospace & Difesa", False),
+           "AVIO.MI": ("Avio S.p.A. (AVIO.MI)", "Aerospace & Difesa", False),
 
     }
 
