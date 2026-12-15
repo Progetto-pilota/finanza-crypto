@@ -200,3 +200,43 @@ def genera_merge_completo(df_segnali, dati_news):
         )
 
     return pd.DataFrame(righe_merge)
+
+
+# Dizionario dei pattern di movimento forte (Inglese + Italiano)
+PATTERN_RADAR = {
+    "🚀 BREAKOUT / RALLY (Forte Rialzo)": [
+        "breakout", "rally", "surge", "soars", "all-time high", "ath", "skyrockets",
+        "bull run", "rottura", "volano", "volata", "esplode", "massimi storici", "corsa"
+    ],
+    "⚡ SHORT SQUEEZE (Rialzo Esplosivo da Coperture)": [
+        "short squeeze", "squeeze", "short interest", "ricoperture", "compressione"
+    ],
+    "💣 SELL-OFF / CRASH (Forte Ribasso)": [
+        "sell-off", "selloff", "crash", "plunge", "tumbles", "capitulation", "collapse",
+        "crollo", "crolla", "ondata di vendite", "panico", "capitolazione", "picchiata"
+    ],
+    "🔥 CATALYST IMMINENTE (Evento Chiave)": [
+        "earnings", "trimestrale", "fed", "bce", "fda", "approval", "approvazione",
+        "sec", "etf", "merger", "acquisizione", "guidance", "tassi", "inflazione", "powell", "lagarde"
+    ]
+}
+
+def genera_radar_eventi(dati_news):
+    """Scansiona le notizie in tempo reale e raggruppa i titoli per tipologia di movimento forte."""
+    notizie = dati_news.get("notizie", [])
+    radar = {categoria: [] for categoria in PATTERN_RADAR.keys()}
+
+    for n in notizie:
+        testo = f"{n.get('titolo', '')} {n.get('riassunto', '')}".lower()
+        asset = n.get("asset_riferimento", "Mercato Generale")
+        titolo = n.get("titolo", "")
+
+        for categoria, parole_chiave in PATTERN_RADAR.items():
+            if any(p in testo for p in parole_chiave):
+                # Evita di inserire due volte lo stesso titolo nella stessa categoria
+                voce = f"**[{asset}]** {titolo}"
+                if voce not in radar[categoria]:
+                    radar[categoria].append(voce)
+
+    return radar
+
