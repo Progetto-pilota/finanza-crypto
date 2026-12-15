@@ -7,15 +7,19 @@ import streamlit as st
 FILE_OUTPUT = "news_mercati.json"
 TITOLI_DA_MONITORARE = ["AAPL", "NVDA", "MSFT", "TSLA"]
 
+
 def ottieni_chiave_api():
     """Recupera la chiave da st.secrets o dalle variabili d'ambiente."""
     if "FINNHUB_API_KEY" in st.secrets:
         return st.secrets["FINNHUB_API_KEY"].strip()
     return os.environ.get("FINNHUB_API_KEY", "").strip()
 
+
 def scarica_news_generali(categoria, api_key):
-    url = f"https://finnhub.io{categoria}&token={api_key}"
-    r = requests.get(url, timeout=10)
+    """Scarica notizie macro/mercati ('general') o crypto ('crypto')."""
+    url = "https://finnhub.io"
+    parametri = {"category": categoria, "token": api_key}
+    r = requests.get(url, params=parametri, timeout=10)
     r.raise_for_status()
     dati = r.json()
 
@@ -32,12 +36,20 @@ def scarica_news_generali(categoria, api_key):
         })
     return risultati
 
+
 def scarica_news_titolo(simbolo, api_key):
+    """Scarica notizie specifiche di un singolo titolo degli ultimi 3 giorni."""
     oggi = datetime.now().strftime("%Y-%m-%d")
     tre_giorni_fa = (datetime.now() - timedelta(days=3)).strftime("%Y-%m-%d")
-    url = f"https://finnhub.io{simbolo}&from={tre_giorni_fa}&to={oggi}&token={api_key}"
+    url = "https://finnhub.io"
+    parametri = {
+        "symbol": simbolo,
+        "from": tre_giorni_fa,
+        "to": oggi,
+        "token": api_key,
+    }
 
-    r = requests.get(url, timeout=10)
+    r = requests.get(url, params=parametri, timeout=10)
     r.raise_for_status()
     dati = r.json()
 
@@ -53,6 +65,7 @@ def scarica_news_titolo(simbolo, api_key):
             "riassunto": item.get("summary"),
         })
     return risultati
+
 
 def genera_json():
     api_key = ottieni_chiave_api()
