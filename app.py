@@ -7,6 +7,25 @@ from datetime import datetime, timezone
 from streamlit_autorefresh import st_autorefresh
 from sqlalchemy import create_engine
 
+import streamlit as st
+from aggiorna_news import genera_json  # Importa la funzione dal tuo file
+
+
+# Esegue la raccolta dati solo 1 volta ogni ora (3600 secondi)
+@st.cache_data(ttl=3600)
+def ottieni_dati_news():
+    genera_json()  # Crea/aggiorna il file news_mercati.json
+    import json
+
+    with open("news_mercati.json", "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+dati_news = ottieni_dati_news()
+st.write(f"Notizie caricate: {dati_news['totale_notizie']}")
+
+
+
 st.set_page_config(
     page_title="Swing & Macro Signal Engine",
     page_icon="📊",
