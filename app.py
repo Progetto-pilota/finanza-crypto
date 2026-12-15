@@ -194,6 +194,13 @@ def analizza_mercati_settimanali():
         "ASML.AS": ("ASML (ASML.AS)", "Azioni Europa", False),
         "SAP.DE": ("SAP (SAP.DE)", "Azioni Europa", False),
         "MC.PA": ("LVMH (MC.PA)", "Azioni Europa", False),
+        "AAPL": ("Apple (AAPL)", "Azioni USA", False),
+           "NVDA": ("Nvidia (NVDA)", "Azioni USA", False),
+           "MSFT": ("Microsoft (MSFT)", "Azioni USA", False),
+           "TSLA": ("Tesla (TSLA)", "Azioni USA", False),
+           "AMZN": ("Amazon (AMZN)", "Azioni USA", False),
+           "META": ("Meta (META)", "Azioni USA", False),
+           "GOOGL": ("Alphabet / Google (GOOGL)", "Azioni USA", False),
 
     }
 
