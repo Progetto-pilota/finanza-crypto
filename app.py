@@ -1,54 +1,34 @@
 from datetime import datetime, timezone
 import json
 from aggiorna_news import genera_json
-from motore_analisi import genera_merge_completo
+from motore_analisi import genera_merge_completo, genera_radar_eventi
 import numpy as np
 import pandas as pd
+import plotly.graph_objects as go
 import requests
 from sqlalchemy import create_engine, text
 import streamlit as st
 from streamlit_autorefresh import st_autorefresh
 import yfinance as yf
-from motore_analisi import genera_merge_completo, genera_radar_eventi
-import plotly.graph_objects as go
 
 st.set_page_config(
     page_title="Swing & Macro Signal Engine", page_icon="📊", layout="wide"
 )
 
 st_autorefresh(interval=5 * 60 * 1000, key="datarefresh")
-# --- STILE CSS PER RIMPICCIOLIRE TITOLI, METRICHE E TABELLE ---
+
 st.markdown(
     """
     <style>
-        /* Riduce il titolo principale della pagina */
-        h1 {
-            font-size: 1.65rem !important;
-            padding-bottom: 0.2rem !important;
-        }
-        /* Riduce i sottotitoli delle sezioni */
-        h2, h3 {
-            font-size: 1.15rem !important;
-            padding-top: 0.3rem !important;
-        }
-        /* Rimpicciolisce i numeri grandi nei riquadri Macro (Fear & Greed, VIX, ecc.) */
-        [data-testid="stMetricValue"] {
-            font-size: 1.35rem !important;
-        }
-        [data-testid="stMetricLabel"] {
-            font-size: 0.85rem !important;
-        }
-        /* Riduce leggermente i margini superiori della pagina per vedere più contenuti */
-        .block-container {
-            padding-top: 1.5rem !important;
-        }
+        h1 { font-size: 1.65rem !important; padding-bottom: 0.2rem !important; }
+        h2, h3 { font-size: 1.15rem !important; padding-top: 0.3rem !important; }
+        [data-testid="stMetricValue"] { font-size: 1.35rem !important; }
+        [data-testid="stMetricLabel"] { font-size: 0.85rem !important; }
+        .block-container { padding-top: 1.5rem !important; }
     </style>
 """,
     unsafe_allow_html=True,
 )
-
-
-
 
 @st.cache_resource
 def get_db_engine():
@@ -60,7 +40,6 @@ def get_db_engine():
     )
 
 engine = get_db_engine()
-
 @st.cache_data(ttl=290)
 def ottieni_dati_news():
     genera_json()
@@ -162,7 +141,15 @@ def analizza_mercati_settimanali():
         api_url = "https://api." + "alternative.me/fng/"
         fg_res = requests.get(api_url, timeout=5).json()
         fng_value = float(fg_res["data"][0]["value"])
-        fng_class = fg_res["data"][0]["value_classification"]
+        mappa_fng = {
+            "Extreme Fear": "Paura Estrema",
+            "Fear": "Paura",
+            "Neutral": "Neutrale",
+            "Greed": "Avidità",
+            "Extreme Greed": "Avidità Estrema",
+        }
+        raw_class = fg_res["data"][0]["value_classification"]
+        fng_class = mappa_fng.get(raw_class, raw_class)
     except Exception:
         pass
 
@@ -186,7 +173,9 @@ def analizza_mercati_settimanali():
         "FTSEMIB.MI": ("FTSE MIB (Italia)", "Indici Azionari", False),
         "EURUSD=X": ("Cambio EUR/USD", "Valute", False),
         "GC=F": ("Oro (Gold Futures)", "Materie Prime", False),
-                "ENI.MI": ("Eni (ENI.MI)", "Azioni Italia", False),
+        "GE": ("GE Aerospace (GE)", "Aerospace & Difesa", False),
+        "AVIO.MI": ("Avio S.p.A. (AVIO.MI)", "Aerospace & Difesa", False),
+        "ENI.MI": ("Eni (ENI.MI)", "Azioni Italia", False),
         "ISP.MI": ("Intesa Sanpaolo (ISP.MI)", "Azioni Italia", False),
         "UCG.MI": ("UniCredit (UCG.MI)", "Azioni Italia", False),
         "RACE.MI": ("Ferrari (RACE.MI)", "Azioni Italia", False),
@@ -196,23 +185,19 @@ def analizza_mercati_settimanali():
         "SAP.DE": ("SAP (SAP.DE)", "Azioni Europa", False),
         "MC.PA": ("LVMH (MC.PA)", "Azioni Europa", False),
         "AAPL": ("Apple (AAPL)", "Azioni USA", False),
-           "NVDA": ("Nvidia (NVDA)", "Azioni USA", False),
-           "MSFT": ("Microsoft (MSFT)", "Azioni USA", False),
-           "TSLA": ("Tesla (TSLA)", "Azioni USA", False),
-           "AMZN": ("Amazon (AMZN)", "Azioni USA", False),
-           "META": ("Meta (META)", "Azioni USA", False),
-           "GOOGL": ("Alphabet / Google (GOOGL)", "Azioni USA", False),
-           "GE": ("GE Aerospace (GE)", "Aerospace & Difesa", False),
-           "AVIO.MI": ("Avio S.p.A. (AVIO.MI)", "Aerospace & Difesa", False),
-
+        "NVDA": ("Nvidia (NVDA)", "Azioni USA", False),
+        "MSFT": ("Microsoft (MSFT)", "Azioni USA", False),
+        "TSLA": ("Tesla (TSLA)", "Azioni USA", False),
+        "AMZN": ("Amazon (AMZN)", "Azioni USA", False),
+        "META": ("Meta (META)", "Azioni USA", False),
+        "GOOGL": ("Alphabet / Google (GOOGL)", "Azioni USA", False),
     }
 
     risultati_analisi = []
     records_db = []
     storico_grafici = {}
-    storico_candele[nome] = hist[["Open", "High", "Low", "Close"]].tail(45)
+    storico_candele = {}
     now_iso = datetime.now(timezone.utc)
-
     for sym, (nome, cat, is_crypto) in assets.items():
         try:
             hist = yf.Ticker(sym).history(period="6mo", interval="1d")
@@ -265,6 +250,9 @@ def analizza_mercati_settimanali():
                     "SMA 20g": close.rolling(20).mean(),
                     "SMA 50g": close.rolling(50).mean(),
                 }).dropna()
+                storico_candele[nome] = hist[
+                    ["Open", "High", "Low", "Close"]
+                ].tail(45)
 
                 records_db.append({
                     "timestamp_utc": now_iso,
@@ -282,6 +270,7 @@ def analizza_mercati_settimanali():
         pd.DataFrame(risultati_analisi),
         pd.DataFrame(records_db),
         storico_grafici,
+        storico_candele,
         fng_value,
         fng_class,
         vix_val,
@@ -292,6 +281,7 @@ def analizza_mercati_settimanali():
     df_segnali,
     df_db_save,
     dict_grafici,
+    dict_candele,
     fng_val,
     fng_txt,
     vix,
@@ -338,14 +328,21 @@ st.subheader(
 df_merge = genera_merge_completo(df_segnali, dati_news)
 if not df_merge.empty:
     st.dataframe(df_merge, use_container_width=True, hide_index=True)
+    with st.expander(
+        "📝 Leggi le Postille e Motivazioni complete di tutti i segnali di"
+        " oggi",
+        expanded=False,
+    ):
+        for _, r_m in df_merge.iterrows():
+            st.markdown(
+                f"• **{r_m['Asset']}** → {r_m.get('Postilla Operativa', r_m.get('Notizia Driver', ''))}"
+            )
 
 st.divider()
 
-# --- FINESTRA RADAR MOVIMENTI FORTI (BREAKOUT, SQUEEZE, SELL-OFF, CATALYST) ---
 with st.container(border=True):
     st.subheader("📡 Radar Movimenti Forti & Catalyst in Tempo Reale")
     radar_dati = genera_radar_eventi(dati_news)
-
     r1, r2 = st.columns(2)
     with r1:
         st.success(
@@ -384,7 +381,6 @@ with st.container(border=True):
             st.markdown(f"• {item}")
         if not radar_dati["🔥 CATALYST IMMINENTE (Evento Chiave)"]:
             st.caption("Nessun catalyst imminente rilevato.")
-
 col_sx, col_dx = st.columns([1.65, 1.35])
 
 with col_dx:
@@ -416,7 +412,6 @@ with col_dx:
                 )
                 leva = st.slider("Leva:", min_value=1, max_value=10, value=1)
 
-            # --- PARAMETRI SPESE BROKER CONFIGURABILI ---
             with st.expander("⚙️ Imposta Commissioni & Spese Broker (%)"):
                 f1, f2 = st.columns(2)
                 with f1:
@@ -438,8 +433,6 @@ with col_dx:
 
             esposizione = capitale * leva
             quantita = esposizione / prezzo_ingresso
-
-            # Calcolo spese immediate sul controvalore totale (Capitale * Leva)
             spese_comm_stimate = esposizione * (comm_tot_pct / 100.0)
             costo_giornaliero = (
                 (esposizione * (overnight_pct / 100.0))
@@ -526,7 +519,6 @@ with col_dx:
                         esp_tr = cap_tr * leva_tr
                         q_tr = esp_tr / p_ing
 
-                        # Calcola i giorni trascorsi dall'apertura per i costi overnight
                         giorni_aperta = 0
                         if pd.notnull(tr.get("created_at")):
                             dt_apertura = pd.to_datetime(
@@ -536,7 +528,6 @@ with col_dx:
                                 0, (ora_attuale - dt_apertura).days
                             )
 
-                        # Calcola Spese Broker totali (Commissioni A/R + Overnight)
                         spese_comm = esp_tr * (comm_tot_pct / 100.0)
                         spese_swap = (
                             (esp_tr * (overnight_pct / 100.0) * giorni_aperta)
@@ -554,10 +545,8 @@ with col_dx:
                             colpito_tp = p_att <= float(tr["take_profit"])
                             colpito_sl = p_att >= float(tr["stop_loss"])
 
-                        # Sottrae sempre le spese del broker dal risultato!
                         pnl_netto = pnl_lordo - spese_totali
                         pnl_pct = (pnl_netto / cap_tr) * 100
-
                         badge = (
                             "🎯 TARGET!"
                             if colpito_tp
@@ -591,6 +580,53 @@ with col_dx:
                                     f" ({pnl_pct:+.2f}%)**"
                                 )
 
+                            if tr["asset"] in dict_candele:
+                                with st.expander(
+                                    f"🕯️ Grafico a Candele & SL/TP ({tr['asset']})"
+                                ):
+                                    df_c = dict_candele[tr["asset"]]
+                                    fig = go.Figure(
+                                        data=[
+                                            go.Candlestick(
+                                                x=df_c.index,
+                                                open=df_c["Open"],
+                                                high=df_c["High"],
+                                                low=df_c["Low"],
+                                                close=df_c["Close"],
+                                                name=tr["asset"],
+                                            )
+                                        ]
+                                    )
+                                    fig.add_hline(
+                                        y=p_ing,
+                                        line_dash="dash",
+                                        line_color="#38BDF8",
+                                        annotation_text=f"Ingresso: {p_ing}",
+                                    )
+                                    fig.add_hline(
+                                        y=float(tr["stop_loss"]),
+                                        line_dash="dot",
+                                        line_color="#EF4444",
+                                        annotation_text=f"SL: {tr['stop_loss']}",
+                                    )
+                                    fig.add_hline(
+                                        y=float(tr["take_profit"]),
+                                        line_dash="dot",
+                                        line_color="#10B981",
+                                        annotation_text=f"TP: {tr['take_profit']}",
+                                    )
+                                    fig.update_layout(
+                                        height=260,
+                                        margin=dict(l=5, r=5, t=20, b=5),
+                                        xaxis_rangeslider_visible=False,
+                                        template="plotly_dark",
+                                    )
+                                    st.plotly_chart(
+                                        fig,
+                                        use_container_width=True,
+                                        key=f"chart_{tr['id']}",
+                                    )
+
                             if st.button(
                                 "Chiudi Posizione", key=f"close_{tr['id']}"
                             ):
@@ -607,7 +643,6 @@ with col_dx:
                     st.info("Nessuna posizione aperta.")
             except Exception as e:
                 st.warning(f"Errore lettura posizioni: {e}")
-
 with col_sx:
     st.subheader("🎯 Segnali Operativi & Gestione Rischio")
     if not df_segnali.empty:
@@ -681,8 +716,9 @@ if tutte_news:
         if filtro_scelto == "Tutte"
         else [n for n in tutte_news if n["asset_riferimento"] == filtro_scelto]
     )
-    for n in news_filtrate:
-        st.markdown(
-            f"**`[{n['asset_riferimento']}]`** {n['titolo']} *({n['data']} -"
-            f" {n.get('fonte', '')})*"
-        )
+    with st.container(height=400):
+        for n in news_filtrate:
+            st.markdown(
+                f"**`[{n['asset_riferimento']}]`** {n['titolo']} *({n['data']}"
+                f" - {n.get('fonte', '')})*"
+            )
