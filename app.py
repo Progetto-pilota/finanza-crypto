@@ -9,6 +9,7 @@ from sqlalchemy import create_engine, text
 import streamlit as st
 from streamlit_autorefresh import st_autorefresh
 import yfinance as yf
+from motore_analisi import genera_merge_completo, genera_radar_eventi
 
 st.set_page_config(
     page_title="Swing & Macro Signal Engine", page_icon="📊", layout="wide"
@@ -318,6 +319,51 @@ if not df_merge.empty:
     st.dataframe(df_merge, use_container_width=True, hide_index=True)
 
 st.divider()
+
+# --- FINESTRA RADAR MOVIMENTI FORTI (BREAKOUT, SQUEEZE, SELL-OFF, CATALYST) ---
+with st.container(border=True):
+    st.subheader("📡 Radar Movimenti Forti & Catalyst in Tempo Reale")
+    radar_dati = genera_radar_eventi(dati_news)
+
+    r1, r2 = st.columns(2)
+    with r1:
+        st.success(
+            f"🚀 **BREAKOUT / RALLY ({len(radar_dati['🚀 BREAKOUT / RALLY (Forte Rialzo)'])} segnalazioni)**"
+        )
+        for item in radar_dati["🚀 BREAKOUT / RALLY (Forte Rialzo)"][:4]:
+            st.markdown(f"• {item}")
+        if not radar_dati["🚀 BREAKOUT / RALLY (Forte Rialzo)"]:
+            st.caption("Nessun breakout o rally rilevato nelle ultime news.")
+
+        st.info(
+            f"⚡ **SHORT SQUEEZE ({len(radar_dati['⚡ SHORT SQUEEZE (Rialzo Esplosivo da Coperture)'])} segnalazioni)**"
+        )
+        for item in radar_dati[
+            "⚡ SHORT SQUEEZE (Rialzo Esplosivo da Coperture)"
+        ][:4]:
+            st.markdown(f"• {item}")
+        if not radar_dati[
+            "⚡ SHORT SQUEEZE (Rialzo Esplosivo da Coperture)"
+        ]:
+            st.caption("Nessuno squeeze attivo rilevato.")
+
+    with r2:
+        st.error(
+            f"💣 **SELL-OFF / CRASH ({len(radar_dati['💣 SELL-OFF / CRASH (Forte Ribasso)'])} segnalazioni)**"
+        )
+        for item in radar_dati["💣 SELL-OFF / CRASH (Forte Ribasso)"][:4]:
+            st.markdown(f"• {item}")
+        if not radar_dati["💣 SELL-OFF / CRASH (Forte Ribasso)"]:
+            st.caption("Nessun sell-off o crollo rilevato.")
+
+        st.warning(
+            f"🔥 **CATALYST IMMINENTE ({len(radar_dati['🔥 CATALYST IMMINENTE (Evento Chiave)'])} segnalazioni)**"
+        )
+        for item in radar_dati["🔥 CATALYST IMMINENTE (Evento Chiave)"][:4]:
+            st.markdown(f"• {item}")
+        if not radar_dati["🔥 CATALYST IMMINENTE (Evento Chiave)"]:
+            st.caption("Nessun catalyst imminente rilevato.")
+
 col_sx, col_dx = st.columns([1.65, 1.35])
 
 with col_dx:
