@@ -1,19 +1,28 @@
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 import json
 import os
-from deep_translator import GoogleTranslator
+import xml.etree.ElementTree as ET
 import requests
 import streamlit as st
 
 FILE_OUTPUT = "news_mercati.json"
 TITOLI_DA_MONITORARE = ["AAPL", "NVDA", "MSFT", "TSLA", "AMZN", "META", "GOOGL"]
 
+# Feed RSS in Italiano da aggiungere in coda alle notizie Finnhub
+FONTI_RSS_ITALIA = {
+    "ANSA Economia (IT)": (
+        "https://ansa.it" + "/sito/notizie/economia/economia_rss.xml"
+    ),
+    "Investing.com (IT)": "https://investing.com" + "/rss/news.rss",
+    "Cointelegraph (IT)": "https://cointelegraph.com" + "/rss",
+}
+
 MAPPA_ASSET = {
     "BTC/USD (Bitcoin)": [
         "bitcoin",
         "btc",
         "crypto",
+        "cripto",
         "etf",
         "sec",
         "binance",
@@ -22,7 +31,14 @@ MAPPA_ASSET = {
     ],
     "ETH/USD (Ethereum)": ["ethereum", "eth", "vitalik", "defi"],
     "SOL/USD (Solana)": ["solana", "sol"],
-    "ORO (Gold)": ["gold", "oro", "bullion", "precious metals", "safe haven"],
+    "ORO (Gold)": [
+        "gold",
+        "oro",
+        "bullion",
+        "precious metals",
+        "safe haven",
+        "bene rifugio",
+    ],
     "EUR/USD & Tassi": [
         "fed",
         "powell",
@@ -35,6 +51,7 @@ MAPPA_ASSET = {
         "rates",
         "tassi",
         "dollar",
+        "dollaro",
         "euro",
     ],
     "S&P 500 (USA)": [
@@ -45,6 +62,7 @@ MAPPA_ASSET = {
         "us stocks",
         "economy",
         "recession",
+        "recessione",
         "gdp",
         "pil",
         "tariff",
@@ -55,11 +73,15 @@ MAPPA_ASSET = {
         "italia",
         "ftse mib",
         "piazza affari",
+        "milano",
+        "borsa italiana",
         "eni",
         "intesa",
         "unicredit",
         "ferrari",
         "stellantis",
+        "leonardo",
+        "enel",
     ],
     "AAPL (Apple)": ["apple", "iphone", "mac", "tim cook", "ios"],
     "NVDA (Nvidia)": [
@@ -69,6 +91,7 @@ MAPPA_ASSET = {
         "ai chip",
         "chip ai",
         "semiconductor",
+        "intelligenza artificiale",
     ],
     "MSFT (Microsoft)": [
         "microsoft",
@@ -83,6 +106,7 @@ MAPPA_ASSET = {
         "cybertruck",
         "ev",
         "electric vehicle",
+        "auto elettriche",
     ],
     "AMZN (Amazon)": ["amazon", "aws", "bezos"],
     "META (Meta)": ["meta", "facebook", "instagram", "zuckerberg"],
@@ -93,10 +117,13 @@ MAPPA_ASSET = {
 
 
 def individua_titoli_collegati(titolo, riassunto, asset_base):
+    """Analizza il testo e restituisce i titoli/asset a cui la notizia fa riferimento."""
     testo_completo = f"{titolo} {riassunto}".lower()
     collegati = []
 
-    if asset_base not in ["GENERAL", "CRYPTO"]:
+    if asset_base not in ["GENERAL", "CRYPTO"] and not asset_base.endswith(
+        "(IT)"
+    ):
         collegati.append(asset_base)
 
     for asset, parole_chiave in MAPPA_ASSET.items():
@@ -107,26 +134,6 @@ def individua_titoli_collegati(titolo, riassunto, asset_base):
     return ", ".join(collegati) if collegati else "Mercato Generale"
 
 
-def traduci_singolo(testo):
-    """Traduce una singola notizia in italiano tramite MyMemory API (non bloccata dai server cloud)."""
-    if not testo or not testo.strip():
-        return ""
-    try:
-        dominio = "api.mymemory.translated" + ".net"
-        url = f"https://{dominio}/get"
-        parametri = {"q": testo[:450], "langpair": "en|it"}
-        r = requests.get(url, params=parametri, timeout=5)
-        if r.status_code == 200:
-            dati = r.json()
-            tradotto = dati.get("responseData", {}).get("translatedText", "")
-            if tradotto and "MYMEMORY WARNING" not in tradotto.upper():
-                return tradotto
-    except Exception:
-        pass
-    return testo
-
-
-
 def ottieni_chiave_api():
     if "FINNHUB_API_KEY" in st.secrets:
         return st.secrets["FINNHUB_API_KEY"].strip()
@@ -134,6 +141,7 @@ def ottieni_chiave_api():
 
 
 def scarica_news_generali(categoria, api_key):
+    """Scarica notizie macro/mercati ('general') o crypto ('crypto') da Finnhub."""
     dominio = "finnhub" + ".io"
     url = f"https://{dominio}/api/v1/news"
     parametri = {"category": categoria, "token": api_key}
@@ -160,6 +168,7 @@ def scarica_news_generali(categoria, api_key):
 
 
 def scarica_news_titolo(simbolo, api_key):
+    """Scarica notizie specifiche dei singoli titoli da Finnhub."""
     oggi = datetime.now().strftime("%Y-%m-%d")
     tre_giorni_fa = (datetime.now() - timedelta(days=3)).strftime("%Y-%m-%d")
     dominio = "finnhub" + ".io"
@@ -193,11 +202,41 @@ def scarica_news_titolo(simbolo, api_key):
     return risultati
 
 
+def scarica_rss_italiani():
+    """Scarica le notizie in italiano da aggiungere in coda."""
+    notizie_it = []
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+
+    for nome_fonte, url in FONTI_RSS_ITALIA.items():
+        try:
+            r = requests.get(url, headers=headers, timeout=6)
+            if r.status_code == 200:
+                radice = ET.fromstring(r.content)
+                for item in radice.findall(".//item")[:10]:
+                    titolo = item.findtext("title", "").strip()
+                    riassunto = item.findtext("description", "").strip()
+                    data_pub = item.findtext("pubDate", "")[:22]
+                    if titolo:
+                        notizie_it.append({
+                            "asset_riferimento": individua_titoli_collegati(
+                                titolo, riassunto, nome_fonte
+                            ),
+                            "data": data_pub,
+                            "fonte": nome_fonte,
+                            "titolo": titolo,
+                            "riassunto": riassunto[:300],
+                        })
+        except Exception:
+            pass
+    return notizie_it
+
+
 def genera_json():
     api_key = ottieni_chiave_api()
     tutte_le_news = []
     errore_rilevato = None
 
+    # 1. Mantiene TUTTE le notizie esistenti da Finnhub (Generali, Crypto, Titoli)
     if not api_key:
         errore_rilevato = "Chiave FINNHUB_API_KEY non trovata nei Secrets!"
     else:
@@ -206,18 +245,11 @@ def genera_json():
             tutte_le_news.extend(scarica_news_generali("crypto", api_key))
             for titolo in TITOLI_DA_MONITORARE:
                 tutte_le_news.extend(scarica_news_titolo(titolo, api_key))
-
-            # Traduce TUTTI i titoli (10 in parallelo = ~1,5 secondi)
-            titoli_en = [n["titolo"] for n in tutte_le_news]
-            with ThreadPoolExecutor(max_workers=10) as executor:
-                titoli_it = list(executor.map(traduci_singolo, titoli_en))
-
-            for idx, t in enumerate(titoli_it):
-                if t:
-                    tutte_le_news[idx]["titolo"] = t
-
         except Exception as e:
             errore_rilevato = f"Errore chiamata Finnhub: {str(e)}"
+
+    # 2. Aggiunge IN CODA le notizie in italiano dai Feed RSS (ANSA, Investing IT, Cointelegraph IT)
+    tutte_le_news.extend(scarica_rss_italiani())
 
     contenitore = {
         "ultimo_aggiornamento": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
