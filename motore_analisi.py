@@ -1,5 +1,6 @@
 from datetime import datetime
 import json
+import pandas as pd
 
 PAROLE_POSITIVE = [
     "gains", "surge", "rally", "soars", "bull", "growth", "profit", "beat",
@@ -13,95 +14,79 @@ PAROLE_NEGATIVE = [
     "recessione", "dazi", "paura", "ribasso", "modeste"
 ]
 
-def calcola_sentiment_asset(nome_asset, lista_notizie):
-    """Filtra le news dell'asset e calcola un punteggio sentiment da -2 a +2."""
-    punteggio = 0
-    news_trovate = 0
-    titolo_chiave = ""
+# Collega il nome dell'asset in df_segnali alle parole chiave nel JSON delle news
+MAPPA_RICERCA = {
+    "Bitcoin (BTC/USD)": ["btc", "bitcoin", "crypto", "sec", "etf"],
+    "Ethereum (ETH/USD)": ["eth", "ethereum", "crypto", "defi"],
+    "Solana (SOL/USD)": ["sol", "solana", "crypto"],
+    "S&P 500 (USA)": ["s&p", "wall street", "nasdaq", "usa", "fed", "inflation", "inflazione", "yields", "rendimenti"],
+    "FTSE MIB (Italia)": ["ftse mib", "italia", "italy", "bce", "lagarde", "eni", "intesa", "unicredit"],
+    "Cambio EUR/USD": ["eur/usd", "euro", "dollar", "fed", "bce", "tassi", "rates", "yields", "rendimenti"],
+    "Oro (Gold Futures)": ["oro", "gold", "yields", "rendimenti", "inflation", "inflazione"]
+}
 
-    # Estrae la parola chiave principale (es. "BTC", "ORO", "S&P", "FTSE", "EUR")
-    chiave_ricerca = nome_asset.split("/")[0].split(" ")[0].lower()
+def genera_merge_completo(df_segnali, dati_news):
+    """Fonde i segnali tecnici di Streamlit con il sentiment delle notizie in tempo reale."""
+    if df_segnali.empty:
+        return pd.DataFrame()
 
-    for n in lista_notizie:
-        asset_ref = n.get("asset_riferimento", "").lower()
-        testo = f"{n.get('titolo', '')} {n.get('riassunto', '')}".lower()
+    notizie = dati_news.get("notizie", [])
+    righe_merge = []
 
-        if chiave_ricerca in asset_ref or chiave_ricerca in testo:
-            news_trovate += 1
-            if not titolo_chiave:
-                titolo_chiave = n.get("titolo", "")
+    for _, row in df_segnali.iterrows():
+        asset = row["Asset"]
+        segnale_tecnico = row["Segnale Settimanale"]
+        rsi = row["RSI (14g)"]
 
-            pos = sum(1 for p in PAROLE_POSITIVE if p in testo)
-            neg = sum(1 for p in PAROLE_NEGATIVE if p in testo)
-            if pos > neg:
-                punteggio += 1
-            elif neg > pos:
-                punteggio -= 1
+        # Cerca le news pertinenti a questo asset
+        chiavi = MAPPA_RICERCA.get(asset, [asset.lower()])
+        score_news = 0
+        news_collegate = 0
+        ultima_news = "Nessuna notizia specifica recente"
 
-    # Limita il punteggio tra -2 e +2
-    punteggio_finale = max(-2, min(2, punteggio))
-    return punteggio_finale, news_trovate, titolo_chiave
+        for n in notizie:
+            testo = f"{n.get('asset_riferimento', '')} {n.get('titolo', '')} {n.get('riassunto', '')}".lower()
+            if any(k in testo for k in chiavi):
+                news_collegate += 1
+                if news_collegate == 1:
+                    ultima_news = n.get("titolo", "")
 
-def genera_analisi_merge(dati_tecnici_streamlit, file_news="news_mercati.json"):
-    """
-    Fonde i dati tecnici di Streamlit con il JSON delle news.
-    dati_tecnici_streamlit deve essere una lista di dizionari:
-    [{'asset': 'BTC/USD', 'prezzo': 45752, 'sma20': 48000, 'rsi': 25.5}, ...]
-    """
-    try:
-        with open(file_news, "r", encoding="utf-8") as f:
-            dati_news = json.load(f)
-        notizie = dati_news.get("notizie", [])
-    except Exception:
-        notizie = []
+                pos = sum(1 for p in PAROLE_POSITIVE if p in testo)
+                neg = sum(1 for p in PAROLE_NEGATIVE if p in testo)
+                if pos > neg:
+                    score_news += 1
+                elif neg > pos:
+                    score_news -= 1
 
-    risultati_merge = []
+        score_news = max(-2, min(2, score_news))
 
-    for item in dati_tecnici_streamlit:
-        asset = item["asset"]
-        rsi = item["rsi"]
-        prezzo = item["prezzo"]
-        sma20 = item["sma20"]
+        # Calcola il Verdetto Finale (Merge Tecnico + News)
+        is_tech_buy = "ACQUISTO" in segnale_tecnico or "ACCUMULO" in segnale_tecnico or (rsi is not None and rsi < 30)
+        is_tech_sell = "VENDITA" in segnale_tecnico or "ALLEGGERIRE" in segnale_tecnico
 
-        # 1. Calcolo Punteggio Tecnico (-3 a +3)
-        score_tecnico = 0
-        if rsi < 30:
-            score_tecnico += 2
-        elif rsi > 70:
-            score_tecnico -= 2
-        elif rsi < 42:
-            score_tecnico -= 1
-
-        score_tecnico += 1 if prezzo > sma20 else -1
-
-        # 2. Calcolo Punteggio News (-2 a +2)
-        score_news, num_news, ultima_news = calcola_sentiment_asset(asset, notizie)
-
-        # 3. Merge Totale e Verdetto Operativo
-        totale = score_tecnico + score_news
-
-        if score_tecnico > 0 and score_news < 0:
-            verdetto = "⚠️ DIVERGENZA (Tecnico OK ma News negative)"
-        elif score_tecnico < 0 and score_news > 0:
-            verdetto = "⚠️ RIMBALZO NEWS (Trend debole ma News positive)"
-        elif totale >= 2:
-            verdetto = "🟢 FORTE LONG / CONFLUENZA RIALZISTA"
-        elif totale <= -2:
-            verdetto = "🔴 FORTE SELL / ALLEGGERIRE"
+        if is_tech_buy and score_news > 0:
+            riferimento_merge = "🟢 FORTE LONG (Tecnico + News Allineati)"
+        elif is_tech_buy and score_news < 0:
+            riferimento_merge = "⚠️ CAUTELA (Tecnico Rialzista ma News Negative)"
+        elif is_tech_sell and score_news < 0:
+            riferimento_merge = "🔴 FORTE SHORT / SELL (Debolezza Confermata)"
+        elif is_tech_sell and score_news > 0:
+            riferimento_merge = "🟡 POSSIBILE RIMBALZO NEWS (Trend Debole)"
+        elif score_news >= 2:
+            riferimento_merge = "🟢 SPINTA DA NEWS POSITIVE"
+        elif score_news <= -2:
+            riferimento_merge = "🟠 PRESSIONE DA NEWS NEGATIVE"
         else:
-            verdetto = "⚪ NEUTRALE / ATTENDERE"
+            riferimento_merge = "⚪ NEUTRALE / ATTENDI CONFLUENZA"
 
-        risultati_merge.append({
+        righe_merge.append({
             "Asset": asset,
-            "RSI": round(rsi, 1),
-            "Score Tecnico": f"{score_tecnico:+d}",
-            "Score News": f"{score_news:+d} ({num_news} news)",
-            "Riferimento Merge": verdetto,
-            "Driver Principale": ultima_news[:65] + "..." if ultima_news else "Nessuna news specifica"
+            "Prezzo": row["Prezzo Attuale"],
+            "RSI": rsi,
+            "Segnale Streamlit": segnale_tecnico,
+            "Sentiment News": f"{score_news:+d} ({news_collegate} news)",
+            "🎯 Riferimento Merge (5m)": riferimento_merge,
+            "Notizia Driver": ultima_news[:75] + "..." if len(ultima_news) > 75 else ultima_news
         })
 
-    return {
-        "ora_analisi": datetime.now().strftime("%H:%M:%S"),
-        "tabella": risultati_merge
-    }
-
+    return pd.DataFrame(righe_merge)
