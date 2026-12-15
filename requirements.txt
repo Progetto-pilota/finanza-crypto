@@ -7,3 +7,4 @@ streamlit-autorefresh
 SQLAlchemy
 psycopg[binary]
 deep-translator
+plotly
