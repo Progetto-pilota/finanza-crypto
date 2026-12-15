@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 import json
 import os
@@ -90,8 +91,8 @@ MAPPA_ASSET = {
     "PFE (Pfizer)": ["pfizer", "pharma", "vaccine", "fda"],
 }
 
+
 def individua_titoli_collegati(titolo, riassunto, asset_base):
-    """Analizza il testo e restituisce i titoli/asset a cui la notizia fa riferimento."""
     testo_completo = f"{titolo} {riassunto}".lower()
     collegati = []
 
@@ -105,14 +106,24 @@ def individua_titoli_collegati(titolo, riassunto, asset_base):
 
     return ", ".join(collegati) if collegati else "Mercato Generale"
 
+
+def traduci_singolo(testo):
+    """Traduce una singola notizia in italiano in modo sicuro."""
+    if not testo or not testo.strip():
+        return ""
+    try:
+        return GoogleTranslator(source="en", target="it").translate(testo[:400])
+    except Exception:
+        return testo
+
+
 def ottieni_chiave_api():
-    """Recupera la chiave da st.secrets o dalle variabili d'ambiente."""
     if "FINNHUB_API_KEY" in st.secrets:
         return st.secrets["FINNHUB_API_KEY"].strip()
     return os.environ.get("FINNHUB_API_KEY", "").strip()
 
+
 def scarica_news_generali(categoria, api_key):
-    """Scarica notizie macro/mercati ('general') o crypto ('crypto')."""
     dominio = "finnhub" + ".io"
     url = f"https://{dominio}/api/v1/news"
     parametri = {"category": categoria, "token": api_key}
@@ -137,8 +148,8 @@ def scarica_news_generali(categoria, api_key):
         })
     return risultati
 
+
 def scarica_news_titolo(simbolo, api_key):
-    """Scarica notizie specifiche di un singolo titolo degli ultimi 3 giorni."""
     oggi = datetime.now().strftime("%Y-%m-%d")
     tre_giorni_fa = (datetime.now() - timedelta(days=3)).strftime("%Y-%m-%d")
     dominio = "finnhub" + ".io"
@@ -171,15 +182,6 @@ def scarica_news_titolo(simbolo, api_key):
         })
     return risultati
 
-from concurrent.futures import ThreadPoolExecutor
-
-def traduci_singolo_titolo(testo):
-    if not testo or not testo.strip():
-        return ""
-    try:
-        return GoogleTranslator(source="en", target="it").translate(testo[:300])
-    except Exception:
-        return testo
 
 def genera_json():
     api_key = ottieni_chiave_api()
@@ -195,10 +197,10 @@ def genera_json():
             for titolo in TITOLI_DA_MONITORARE:
                 tutte_le_news.extend(scarica_news_titolo(titolo, api_key))
 
-            # Traduce tutti i titoli in parallelo (10 alla volta = 1,5 secondi totali)
+            # Traduce TUTTI i titoli (10 in parallelo = ~1,5 secondi)
             titoli_en = [n["titolo"] for n in tutte_le_news]
             with ThreadPoolExecutor(max_workers=10) as executor:
-                titoli_it = list(executor.map(traduci_singolo_titolo, titoli_en))
+                titoli_it = list(executor.map(traduci_singolo, titoli_en))
 
             for idx, t in enumerate(titoli_it):
                 if t:
