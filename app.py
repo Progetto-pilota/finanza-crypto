@@ -543,7 +543,6 @@ if tutte_news:
     filtro_scelto = st.selectbox(
         "Filtra notizie per Titolo / Asset di riferimento:", opzioni_filtro
     )
-    for n in news_filtrate:
     news_filtrate = (
         tutte_news
         if filtro_scelto == "Tutte"
