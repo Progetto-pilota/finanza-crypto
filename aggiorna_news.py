@@ -1,12 +1,25 @@
 from datetime import datetime, timedelta
 import json
 import os
+from deep_translator import GoogleTranslator
 import requests
 import streamlit as st
 
 FILE_OUTPUT = "news_mercati.json"
 TITOLI_DA_MONITORARE = ["AAPL", "NVDA", "MSFT", "TSLA"]
 
+# Inizializza il traduttore Inglese -> Italiano
+traduttore = GoogleTranslator(source="en", target="it")
+
+def traduci_testo(testo):
+    """Traduce una stringa in italiano gestendo eventuali testi vuoti o errori."""
+    if not testo or not testo.strip():
+        return ""
+    try:
+        # Limita a 1500 caratteri per sicurezza e velocità
+        return traduttore.translate(testo[:1500])
+    except Exception:
+        return testo  # Se la traduzione fallisce, mantiene l'originale
 
 def ottieni_chiave_api():
     """Recupera la chiave da st.secrets o dalle variabili d'ambiente."""
@@ -14,9 +27,8 @@ def ottieni_chiave_api():
         return st.secrets["FINNHUB_API_KEY"].strip()
     return os.environ.get("FINNHUB_API_KEY", "").strip()
 
-
 def scarica_news_generali(categoria, api_key):
-    """Scarica notizie macro/mercati ('general') o crypto ('crypto')."""
+    """Scarica e traduce notizie macro/mercati ('general') o crypto ('crypto')."""
     url = "https://" + "finnhub.io/api/v1/news"
     parametri = {"category": categoria, "token": api_key}
     r = requests.get(url, params=parametri, timeout=10)
@@ -24,21 +36,20 @@ def scarica_news_generali(categoria, api_key):
     dati = r.json()
 
     risultati = []
-    for item in dati[:20]:
+    for item in dati[:15]:  # Ultime 15 notizie per categoria per velocizzare la traduzione
         risultati.append({
             "asset_riferimento": categoria.upper(),
             "data": datetime.fromtimestamp(item.get("datetime", 0)).strftime(
                 "%Y-%m-%d %H:%M"
             ),
             "fonte": item.get("source"),
-            "titolo": item.get("headline"),
-            "riassunto": item.get("summary"),
+            "titolo": traduci_testo(item.get("headline", "")),
+            "riassunto": traduci_testo(item.get("summary", "")),
         })
     return risultati
 
-
 def scarica_news_titolo(simbolo, api_key):
-    """Scarica notizie specifiche di un singolo titolo degli ultimi 3 giorni."""
+    """Scarica e traduce notizie specifiche di un singolo titolo degli ultimi 3 giorni."""
     oggi = datetime.now().strftime("%Y-%m-%d")
     tre_giorni_fa = (datetime.now() - timedelta(days=3)).strftime("%Y-%m-%d")
     url = "https://" + "finnhub.io/api/v1/company-news"
@@ -54,18 +65,17 @@ def scarica_news_titolo(simbolo, api_key):
     dati = r.json()
 
     risultati = []
-    for item in dati[:8]:
+    for item in dati[:5]:  # Ultime 5 notizie per singolo titolo
         risultati.append({
             "asset_riferimento": simbolo,
             "data": datetime.fromtimestamp(item.get("datetime", 0)).strftime(
                 "%Y-%m-%d %H:%M"
             ),
             "fonte": item.get("source"),
-            "titolo": item.get("headline"),
-            "riassunto": item.get("summary"),
+            "titolo": traduci_testo(item.get("headline", "")),
+            "riassunto": traduci_testo(item.get("summary", "")),
         })
     return risultati
-
 
 def genera_json():
     api_key = ottieni_chiave_api()
@@ -92,5 +102,3 @@ def genera_json():
 
     with open(FILE_OUTPUT, "w", encoding="utf-8") as f:
         json.dump(contenitore, f, ensure_ascii=False, indent=4)
-
-
