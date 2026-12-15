@@ -15,6 +15,8 @@ PAROLE_NEGATIVE = [
 ]
 
 MAPPA_RICERCA = {
+    "GE Aerospace (GE)": ["ge aerospace", "general electric", "jet engine", "aerospace", "motori"],
+    "Avio S.p.A. (AVIO.MI)": ["avio", "vega", "ariane", "spazio", "aerospazio", "difesa"],
     "Bitcoin (BTC/USD)": ["btc", "bitcoin", "crypto", "sec", "etf"],
     "Ethereum (ETH/USD)": ["eth", "ethereum", "crypto", "defi"],
     "Solana (SOL/USD)": ["sol", "solana", "crypto"],
