@@ -103,26 +103,17 @@ def individua_titoli_collegati(titolo, riassunto, asset_base):
 
     return ", ".join(collegati) if collegati else "Mercato Generale"
 
+from deep_translator import GoogleTranslator
+
 def traduci_veloce(testo):
     if not testo or not testo.strip():
         return ""
     try:
-        dominio = "https://googleapis.com"
-        url = f"https://{dominio}/translate_a/single"
-        parametri = {
-            "client": "gtx",
-            "sl": "en",
-            "tl": "it",
-            "dt": "t",
-            "q": testo[:4000],
-        }
-        r = requests.get(url, params=parametri, timeout=3)
-        if r.status_code == 200:
-            dati = r.json()
-            return "".join(pezzo[0] for pezzo in dati[0] if pezzo[0])
+        # Usa direttamente la libreria senza scrivere nessun URL nel codice!
+        return GoogleTranslator(source="en", target="it").translate(testo[:4000])
     except Exception:
-        pass
-    return testo
+        return testo
+
 
 def ottieni_chiave_api():
     if "FINNHUB_API_KEY" in st.secrets:
