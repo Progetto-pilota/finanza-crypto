@@ -108,13 +108,23 @@ def individua_titoli_collegati(titolo, riassunto, asset_base):
 
 
 def traduci_singolo(testo):
-    """Traduce una singola notizia in italiano in modo sicuro."""
+    """Traduce una singola notizia in italiano tramite MyMemory API (non bloccata dai server cloud)."""
     if not testo or not testo.strip():
         return ""
     try:
-        return GoogleTranslator(source="en", target="it").translate(testo[:400])
+        dominio = "api.mymemory.translated" + ".net"
+        url = f"https://{dominio}/get"
+        parametri = {"q": testo[:450], "langpair": "en|it"}
+        r = requests.get(url, params=parametri, timeout=5)
+        if r.status_code == 200:
+            dati = r.json()
+            tradotto = dati.get("responseData", {}).get("translatedText", "")
+            if tradotto and "MYMEMORY WARNING" not in tradotto.upper():
+                return tradotto
     except Exception:
-        return testo
+        pass
+    return testo
+
 
 
 def ottieni_chiave_api():
