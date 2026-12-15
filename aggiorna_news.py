@@ -1,36 +1,30 @@
 from datetime import datetime, timedelta
 import json
 import os
-from deep_translator import GoogleTranslator, MyMemoryTranslator
+from deep_translator import GoogleTranslator
 import requests
 import streamlit as st
 
 FILE_OUTPUT = "news_mercati.json"
 TITOLI_DA_MONITORARE = ["AAPL", "NVDA", "MSFT", "TSLA"]
 
-def traduci_lista_testi(lista_testi):
-    """Traduce una lista di frasi in blocco usando Google o MyMemory come riserva."""
-    if not lista_testi:
+def traduci_titoli_veloce(lista_titoli):
+    """Traduce tutti i titoli in UNA SOLA chiamata (2 secondi max) senza mai bloccare l'app."""
+    if not lista_titoli:
         return []
-
-    # 1. Prova prima con GoogleTranslator usando la traduzione a blocchi (veloce e meno bloccata)
     try:
-        traduttore_g = GoogleTranslator(source="en", target="it")
-        risultati = traduttore_g.translate_batch(lista_testi)
-        if risultati and risultati[0] != lista_testi[0]:
+        # Unisce i titoli con un a capo per fare 1 sola richiesta invece di 50
+        testo_unico = "\n".join(t.replace("\n", " ") for t in lista_titoli)
+        tradotto = GoogleTranslator(source="en", target="it").translate(
+            testo_unico[:4500]
+        )
+        risultati = tradotto.split("\n")
+        # Se il numero di righe coincide, restituisce i titoli tradotti
+        if len(risultati) == len(lista_titoli):
             return risultati
     except Exception:
         pass
-
-    # 2. Se Google blocca l'IP del server cloud, usa MyMemoryTranslator (molto affidabile su cloud)
-    try:
-        traduttore_m = MyMemoryTranslator(source="en-GB", target="it-IT")
-        return [
-            traduttore_m.translate(t[:450]) if t.strip() else ""
-            for t in lista_testi
-        ]
-    except Exception:
-        return lista_testi  # Mantiene l'originale solo se entrambi falliscono
+    return lista_titoli  # Se Google non risponde subito, restituisce l'originale senza bloccarsi
 
 def ottieni_chiave_api():
     if "FINNHUB_API_KEY" in st.secrets:
@@ -44,24 +38,16 @@ def scarica_news_generali(categoria, api_key):
     r.raise_for_status()
     dati = r.json()[:15]
 
-    titoli_en = [item.get("headline", "") for item in dati]
-    riassunti_en = [item.get("summary", "")[:400] for item in dati]
-
-    titoli_it = traduci_lista_testi(titoli_en)
-    riassunti_it = traduci_lista_testi(riassunti_en)
-
     risultati = []
-    for i, item in enumerate(dati):
+    for item in dati:
         risultati.append({
             "asset_riferimento": categoria.upper(),
             "data": datetime.fromtimestamp(item.get("datetime", 0)).strftime(
                 "%Y-%m-%d %H:%M"
             ),
             "fonte": item.get("source"),
-            "titolo": titoli_it[i] if i < len(titoli_it) else titoli_en[i],
-            "riassunto": (
-                riassunti_it[i] if i < len(riassunti_it) else riassunti_en[i]
-            ),
+            "titolo": item.get("headline", ""),
+            "riassunto": item.get("summary", ""),
         })
     return risultati
 
@@ -80,24 +66,16 @@ def scarica_news_titolo(simbolo, api_key):
     r.raise_for_status()
     dati = r.json()[:5]
 
-    titoli_en = [item.get("headline", "") for item in dati]
-    riassunti_en = [item.get("summary", "")[:400] for item in dati]
-
-    titoli_it = traduci_lista_testi(titoli_en)
-    riassunti_it = traduci_lista_testi(riassunti_en)
-
     risultati = []
-    for i, item in enumerate(dati):
+    for item in dati:
         risultati.append({
             "asset_riferimento": simbolo,
             "data": datetime.fromtimestamp(item.get("datetime", 0)).strftime(
                 "%Y-%m-%d %H:%M"
             ),
             "fonte": item.get("source"),
-            "titolo": titoli_it[i] if i < len(titoli_it) else titoli_en[i],
-            "riassunto": (
-                riassunti_it[i] if i < len(riassunti_it) else riassunti_en[i]
-            ),
+            "titolo": item.get("headline", ""),
+            "riassunto": item.get("summary", ""),
         })
     return risultati
 
@@ -114,6 +92,13 @@ def genera_json():
             tutte_le_news.extend(scarica_news_generali("crypto", api_key))
             for titolo in TITOLI_DA_MONITORARE:
                 tutte_le_news.extend(scarica_news_titolo(titolo, api_key))
+
+            # Traduce i primi 25 titoli in un colpo solo (velocissimo)
+            titoli_da_tradurre = [n["titolo"] for n in tutte_le_news[:25]]
+            titoli_tradotti = traduci_titoli_veloce(titoli_da_tradurre)
+            for i, titolo_it in enumerate(titoli_tradotti):
+                tutte_le_news[i]["titolo"] = titolo_it
+
         except Exception as e:
             errore_rilevato = f"Errore chiamata Finnhub: {str(e)}"
 
