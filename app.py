@@ -249,6 +249,10 @@ with c3:
 
 st.divider()
 
+if dati_news.get("errore"):
+    st.error(dati_news["errore"])
+
+
 # --- 4. LAYOUT A DUE COLONNE: SEGNALI A SINISTRA + SIMULATORE & PORTAFOGLIO A DESTRA ---
 col_sx, col_dx = st.columns([1.65, 1.35])
 
