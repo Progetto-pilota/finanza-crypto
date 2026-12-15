@@ -1,30 +1,120 @@
 from datetime import datetime, timedelta
 import json
 import os
+from urllib.parse import urljoin
 import xml.etree.ElementTree as ET
 import requests
 import streamlit as st
 
 FILE_OUTPUT = "news_mercati.json"
-TITOLI_DA_MONITORARE = ["AAPL", "NVDA", "MSFT", "TSLA", "AMZN", "META", "GOOGL", "GE"]
+TITOLI_DA_MONITORARE = [
+    "AAPL",
+    "NVDA",
+    "MSFT",
+    "TSLA",
+    "AMZN",
+    "META",
+    "GOOGL",
+    "GE",
+]
+
+# Costruzione sicura degli URL tramite urljoin
+BASE_ANSA = "https://" + "www.ansa.it"
+BASE_INVESTING = "https://" + "https://investing.com"
+BASE_COINTELEGRAPH = "https://" + "https://cointelegraph.com"
+BASE_GNEWS = "https://" + "https://google.com"
+BASE_FINNHUB = "https://" + "finnhub.io"
 
 FONTI_RSS_ITALIA = {
-    "ANSA Economia (IT)": "https://ansa.it",
-    "Investing.com (IT)": "https://investing.com",
-    "Cointelegraph (IT)": "https://cointelegraph.com",
-    "Aerospazio Avio & GE (IT)": "https://google.com",
+    "ANSA Economia (IT)": urljoin(
+        BASE_ANSA, "/sito/notizie/economia/economia_rss.xml"
+    ),
+    "Investing.com (IT)": urljoin(BASE_INVESTING, "/rss/news.rss"),
+    "Cointelegraph (IT)": urljoin(BASE_COINTELEGRAPH, "/rss"),
+    "Aerospazio Avio & GE (IT)": urljoin(
+        BASE_GNEWS,
+        "/rss/search?q=Avio+spa+OR+%22GE+Aerospace%22&hl=it&gl=IT&ceid=IT:it",
+    ),
 }
 
 MAPPA_ASSET = {
-    "BTC/USD (Bitcoin)": ["bitcoin", "btc", "crypto", "cripto", "etf", "sec", "binance", "coinbase", "halving"],
+    "BTC/USD (Bitcoin)": [
+        "bitcoin",
+        "btc",
+        "crypto",
+        "cripto",
+        "etf",
+        "sec",
+        "binance",
+        "coinbase",
+        "halving",
+    ],
     "ETH/USD (Ethereum)": ["ethereum", "eth", "vitalik", "defi"],
     "SOL/USD (Solana)": ["solana", "sol"],
-    "ORO (Gold)": ["gold", "oro", "bullion", "precious metals", "safe haven", "bene rifugio"],
-    "EUR/USD & Tassi": ["fed", "powell", "bce", "lagarde", "inflation", "inflazione", "yields", "rendimenti", "rates", "tassi", "dollar", "dollaro", "euro"],
-    "S&P 500 (USA)": ["s&p", "wall street", "nasdaq", "dow", "us stocks", "economy", "recession", "recessione", "gdp", "pil", "tariff", "dazi"],
-    "FTSE MIB (Italia)": ["italy", "italia", "ftse mib", "piazza affari", "milano", "borsa italiana"],
-    "GE (GE Aerospace)": ["ge aerospace", "general electric", "larry culp", "motori aerei", "jet engine", "leap", "cfm"],
-    "AVIO.MI (Avio S.p.A.)": ["avio", "vega", "vega c", "ariane", "colleferro", "lanciatori", "propulsione spaziale", "esa"],
+    "ORO (Gold)": [
+        "gold",
+        "oro",
+        "bullion",
+        "precious metals",
+        "safe haven",
+        "bene rifugio",
+    ],
+    "EUR/USD & Tassi": [
+        "fed",
+        "powell",
+        "bce",
+        "lagarde",
+        "inflation",
+        "inflazione",
+        "yields",
+        "rendimenti",
+        "rates",
+        "tassi",
+        "dollar",
+        "dollaro",
+        "euro",
+    ],
+    "S&P 500 (USA)": [
+        "s&p",
+        "wall street",
+        "nasdaq",
+        "dow",
+        "us stocks",
+        "economy",
+        "recession",
+        "recessione",
+        "gdp",
+        "pil",
+        "tariff",
+        "dazi",
+    ],
+    "FTSE MIB (Italia)": [
+        "italy",
+        "italia",
+        "ftse mib",
+        "piazza affari",
+        "milano",
+        "borsa italiana",
+    ],
+    "GE (GE Aerospace)": [
+        "ge aerospace",
+        "general electric",
+        "larry culp",
+        "motori aerei",
+        "jet engine",
+        "leap",
+        "cfm",
+    ],
+    "AVIO.MI (Avio S.p.A.)": [
+        "avio",
+        "vega",
+        "vega c",
+        "ariane",
+        "colleferro",
+        "lanciatori",
+        "propulsione spaziale",
+        "esa",
+    ],
     "ENI.MI (Eni)": ["eni", "descalzi", "petrolio", "gas naturale"],
     "ISP.MI (Intesa Sanpaolo)": ["intesa sanpaolo", "intesa", "messina"],
     "UCG.MI (UniCredit)": ["unicredit", "orcel"],
@@ -36,19 +126,43 @@ MAPPA_ASSET = {
     "SAP.DE (SAP - Germania)": ["sap ", "software aziendale"],
     "MC.PA (LVMH - Francia)": ["lvmh", "arnault", "lusso", "louis vuitton"],
     "AAPL (Apple)": ["apple", "iphone", "mac", "tim cook", "ios"],
-    "NVDA (Nvidia)": ["nvidia", "jensen huang", "gpu", "ai chip", "chip ai", "semiconductor", "intelligenza artificiale"],
-    "MSFT (Microsoft)": ["microsoft", "azure", "openai", "satya nadella", "windows"],
-    "TSLA (Tesla)": ["tesla", "elon musk", "cybertruck", "ev", "electric vehicle", "auto elettriche"],
+    "NVDA (Nvidia)": [
+        "nvidia",
+        "jensen huang",
+        "gpu",
+        "ai chip",
+        "chip ai",
+        "semiconductor",
+        "intelligenza artificiale",
+    ],
+    "MSFT (Microsoft)": [
+        "microsoft",
+        "azure",
+        "openai",
+        "satya nadella",
+        "windows",
+    ],
+    "TSLA (Tesla)": [
+        "tesla",
+        "elon musk",
+        "cybertruck",
+        "ev",
+        "electric vehicle",
+        "auto elettriche",
+    ],
     "AMZN (Amazon)": ["amazon", "aws", "bezos"],
     "META (Meta)": ["meta", "facebook", "instagram", "zuckerberg"],
-    "GOOGL (Alphabet)": ["google", "alphabet", "gemini", "youtube"]
+    "GOOGL (Alphabet)": ["google", "alphabet", "gemini", "youtube"],
 }
+
 
 def individua_titoli_collegati(titolo, riassunto, asset_base):
     testo_completo = f"{titolo} {riassunto}".lower()
     collegati = []
 
-    if asset_base not in ["GENERAL", "CRYPTO"] and not asset_base.endswith("(IT)"):
+    if asset_base not in ["GENERAL", "CRYPTO"] and not asset_base.endswith(
+        "(IT)"
+    ):
         collegati.append(asset_base)
 
     for asset, parole_chiave in MAPPA_ASSET.items():
@@ -58,15 +172,17 @@ def individua_titoli_collegati(titolo, riassunto, asset_base):
 
     return ", ".join(collegati) if collegati else "Mercato Generale"
 
+
 def ottieni_chiave_api():
     if "FINNHUB_API_KEY" in st.secrets:
         return st.secrets["FINNHUB_API_KEY"].strip()
     return os.environ.get("FINNHUB_API_KEY", "").strip()
 
+
 def scarica_news_generali(categoria, api_key):
-    url = "https://finnhub.io" + "/api/v1/news"
+    url = urljoin(BASE_FINNHUB, "/api/v1/news")
     parametri = {"category": categoria, "token": api_key}
-    r = requests.get(url, params=parametri, timeout=5)
+    r = requests.get(url, params=parametri, timeout=6)
     r.raise_for_status()
     dati = r.json()[:10]
 
@@ -75,21 +191,31 @@ def scarica_news_generali(categoria, api_key):
         titolo_orig = item.get("headline", "")
         riassunto_orig = item.get("summary", "")
         risultati.append({
-            "asset_riferimento": individua_titoli_collegati(titolo_orig, riassunto_orig, categoria.upper()),
-            "data": datetime.fromtimestamp(item.get("datetime", 0)).strftime("%Y-%m-%d %H:%M"),
+            "asset_riferimento": individua_titoli_collegati(
+                titolo_orig, riassunto_orig, categoria.upper()
+            ),
+            "data": datetime.fromtimestamp(item.get("datetime", 0)).strftime(
+                "%Y-%m-%d %H:%M"
+            ),
             "fonte": item.get("source"),
             "titolo": titolo_orig,
-            "riassunto": riassunto_orig
+            "riassunto": riassunto_orig,
         })
     return risultati
+
 
 def scarica_news_titolo(simbolo, api_key):
     oggi = datetime.now().strftime("%Y-%m-%d")
     tre_giorni_fa = (datetime.now() - timedelta(days=3)).strftime("%Y-%m-%d")
-    url = "https://finnhub.io"
-    parametri = {"symbol": simbolo, "from": tre_giorni_fa, "to": oggi, "token": api_key}
+    url = urljoin(BASE_FINNHUB, "/api/v1/company-news")
+    parametri = {
+        "symbol": simbolo,
+        "from": tre_giorni_fa,
+        "to": oggi,
+        "token": api_key,
+    }
 
-    r = requests.get(url, params=parametri, timeout=5)
+    r = requests.get(url, params=parametri, timeout=6)
     r.raise_for_status()
     dati = r.json()[:3]
 
@@ -98,13 +224,18 @@ def scarica_news_titolo(simbolo, api_key):
         titolo_orig = item.get("headline", "")
         riassunto_orig = item.get("summary", "")
         risultati.append({
-            "asset_riferimento": individua_titoli_collegati(titolo_orig, riassunto_orig, simbolo),
-            "data": datetime.fromtimestamp(item.get("datetime", 0)).strftime("%Y-%m-%d %H:%M"),
+            "asset_riferimento": individua_titoli_collegati(
+                titolo_orig, riassunto_orig, simbolo
+            ),
+            "data": datetime.fromtimestamp(item.get("datetime", 0)).strftime(
+                "%Y-%m-%d %H:%M"
+            ),
             "fonte": item.get("source"),
             "titolo": titolo_orig,
-            "riassunto": riassunto_orig
+            "riassunto": riassunto_orig,
         })
     return risultati
+
 
 def scarica_rss_italiani():
     notizie_it = []
@@ -121,15 +252,18 @@ def scarica_rss_italiani():
                     data_pub = item.findtext("pubDate", "")[:22]
                     if titolo:
                         notizie_it.append({
-                            "asset_riferimento": individua_titoli_collegati(titolo, riassunto, nome_fonte),
+                            "asset_riferimento": individua_titoli_collegati(
+                                titolo, riassunto, nome_fonte
+                            ),
                             "data": data_pub,
                             "fonte": nome_fonte,
                             "titolo": titolo,
-                            "riassunto": riassunto[:300]
+                            "riassunto": riassunto[:300],
                         })
         except Exception:
             pass
     return notizie_it
+
 
 def genera_json():
     api_key = ottieni_chiave_api()
@@ -153,7 +287,7 @@ def genera_json():
         "ultimo_aggiornamento": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "totale_notizie": len(tutte_le_news),
         "errore": errore_rilevato,
-        "notizie": tutte_le_news
+        "notizie": tutte_le_news,
     }
 
     with open(FILE_OUTPUT, "w", encoding="utf-8") as f:
