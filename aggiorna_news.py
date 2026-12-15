@@ -64,7 +64,7 @@ def ottieni_chiave_api():
     return os.environ.get("FINNHUB_API_KEY", "").strip()
 
 def scarica_news_generali(categoria, api_key):
-    url = "https://finnhub.io"
+    url = "https://finnhub.io" + "/api/v1/news"
     parametri = {"category": categoria, "token": api_key}
     r = requests.get(url, params=parametri, timeout=5)
     r.raise_for_status()
