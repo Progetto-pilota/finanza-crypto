@@ -15,6 +15,38 @@ st.set_page_config(
 )
 
 st_autorefresh(interval=5 * 60 * 1000, key="datarefresh")
+# --- STILE CSS PER RIMPICCIOLIRE TITOLI, METRICHE E TABELLE ---
+st.markdown(
+    """
+    <style>
+        /* Riduce il titolo principale della pagina */
+        h1 {
+            font-size: 1.65rem !important;
+            padding-bottom: 0.2rem !important;
+        }
+        /* Riduce i sottotitoli delle sezioni */
+        h2, h3 {
+            font-size: 1.15rem !important;
+            padding-top: 0.3rem !important;
+        }
+        /* Rimpicciolisce i numeri grandi nei riquadri Macro (Fear & Greed, VIX, ecc.) */
+        [data-testid="stMetricValue"] {
+            font-size: 1.35rem !important;
+        }
+        [data-testid="stMetricLabel"] {
+            font-size: 0.85rem !important;
+        }
+        /* Riduce leggermente i margini superiori della pagina per vedere più contenuti */
+        .block-container {
+            padding-top: 1.5rem !important;
+        }
+    </style>
+""",
+    unsafe_allow_html=True,
+)
+
+
+
 
 @st.cache_resource
 def get_db_engine():
