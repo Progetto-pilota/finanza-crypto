@@ -1,30 +1,32 @@
 from datetime import datetime, timedelta
 import json
 import os
-from deep_translator import GoogleTranslator
 import requests
 import streamlit as st
 
 FILE_OUTPUT = "news_mercati.json"
 TITOLI_DA_MONITORARE = ["AAPL", "NVDA", "MSFT", "TSLA"]
 
-def traduci_titoli_veloce(lista_titoli):
-    """Traduce tutti i titoli in UNA SOLA chiamata (2 secondi max) senza mai bloccare l'app."""
-    if not lista_titoli:
-        return []
+def traduci_veloce(testo):
+    """Traduce un testo con limite massimo di 3 secondi: impossibile che si blocchi."""
+    if not testo or not testo.strip():
+        return ""
     try:
-        # Unisce i titoli con un a capo per fare 1 sola richiesta invece di 50
-        testo_unico = "\n".join(t.replace("\n", " ") for t in lista_titoli)
-        tradotto = GoogleTranslator(source="en", target="it").translate(
-            testo_unico[:4500]
-        )
-        risultati = tradotto.split("\n")
-        # Se il numero di righe coincide, restituisce i titoli tradotti
-        if len(risultati) == len(lista_titoli):
-            return risultati
+        url = "https://googleapis.com"
+        parametri = {
+            "client": "gtx",
+            "sl": "en",
+            "tl": "it",
+            "dt": "t",
+            "q": testo[:500],
+        }
+        r = requests.get(url, params=parametri, timeout=3)
+        if r.status_code == 200:
+            dati = r.json()
+            return "".join(pezzo[0] for pezzo in dati[0] if pezzo[0])
     except Exception:
         pass
-    return lista_titoli  # Se Google non risponde subito, restituisce l'originale senza bloccarsi
+    return testo
 
 def ottieni_chiave_api():
     if "FINNHUB_API_KEY" in st.secrets:
@@ -34,9 +36,9 @@ def ottieni_chiave_api():
 def scarica_news_generali(categoria, api_key):
     url = "https://" + "finnhub.io/api/v1/news"
     parametri = {"category": categoria, "token": api_key}
-    r = requests.get(url, params=parametri, timeout=10)
+    r = requests.get(url, params=parametri, timeout=5)
     r.raise_for_status()
-    dati = r.json()[:15]
+    dati = r.json()[:10]  # Prime 10 notizie per velocità massima
 
     risultati = []
     for item in dati:
@@ -62,9 +64,9 @@ def scarica_news_titolo(simbolo, api_key):
         "token": api_key,
     }
 
-    r = requests.get(url, params=parametri, timeout=10)
+    r = requests.get(url, params=parametri, timeout=5)
     r.raise_for_status()
-    dati = r.json()[:5]
+    dati = r.json()[:3]  # Prime 3 notizie per singolo titolo
 
     risultati = []
     for item in dati:
@@ -93,11 +95,13 @@ def genera_json():
             for titolo in TITOLI_DA_MONITORARE:
                 tutte_le_news.extend(scarica_news_titolo(titolo, api_key))
 
-            # Traduce i primi 25 titoli in un colpo solo (velocissimo)
-            titoli_da_tradurre = [n["titolo"] for n in tutte_le_news[:25]]
-            titoli_tradotti = traduci_titoli_veloce(titoli_da_tradurre)
-            for i, titolo_it in enumerate(titoli_tradotti):
-                tutte_le_news[i]["titolo"] = titolo_it
+            # Traduce in blocco i primi 15 titoli con timeout rigido di 3 secondi
+            blocco = " ||| ".join(n["titolo"] for n in tutte_le_news[:15])
+            blocco_it = traduci_veloce(blocco)
+            titoli_it = blocco_it.split(" ||| ")
+            if len(titoli_it) == len(tutte_le_news[:15]):
+                for i, t in enumerate(titoli_it):
+                    tutte_le_news[i]["titolo"] = t.strip()
 
         except Exception as e:
             errore_rilevato = f"Errore chiamata Finnhub: {str(e)}"
@@ -111,3 +115,4 @@ def genera_json():
 
     with open(FILE_OUTPUT, "w", encoding="utf-8") as f:
         json.dump(contenitore, f, ensure_ascii=False, indent=4)
+
