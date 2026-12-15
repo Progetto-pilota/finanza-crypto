@@ -17,7 +17,7 @@ def ottieni_chiave_api():
 
 def scarica_news_generali(categoria, api_key):
     """Scarica notizie macro/mercati ('general') o crypto ('crypto')."""
-    url = "https://finnhub.io"
+    url = "https://" + "finnhub.io/api/v1/news"
     parametri = {"category": categoria, "token": api_key}
     r = requests.get(url, params=parametri, timeout=10)
     r.raise_for_status()
@@ -41,7 +41,7 @@ def scarica_news_titolo(simbolo, api_key):
     """Scarica notizie specifiche di un singolo titolo degli ultimi 3 giorni."""
     oggi = datetime.now().strftime("%Y-%m-%d")
     tre_giorni_fa = (datetime.now() - timedelta(days=3)).strftime("%Y-%m-%d")
-    url = "https://finnhub.io"
+    url = "https://" + "finnhub.io/api/v1/company-news"
     parametri = {
         "symbol": simbolo,
         "from": tre_giorni_fa,
@@ -92,3 +92,5 @@ def genera_json():
 
     with open(FILE_OUTPUT, "w", encoding="utf-8") as f:
         json.dump(contenitore, f, ensure_ascii=False, indent=4)
+
+
