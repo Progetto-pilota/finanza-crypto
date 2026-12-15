@@ -6,3 +6,4 @@ requests
 streamlit-autorefresh
 SQLAlchemy
 psycopg[binary]
+deep-translator
