@@ -408,3 +408,23 @@ with col_sx:
             st.dataframe(df_hist, use_container_width=True, hide_index=True)
         except Exception as e:
             st.write(f"In attesa dati: {e}")
+
+
+# Esegue la raccolta dati solo 1 volta ogni ora (3600 secondi) per non rallentare l'app
+@st.cache_data(ttl=3600)
+def ottieni_dati_news():
+    genera_json()  # Genera/aggiorna il file news_mercati.json
+    with open("news_mercati.json", "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+# Carica i dati in memoria
+dati_news = ottieni_dati_news()
+
+# Mostra un'anteprima nella tua dashboard per verificare che funzioni
+st.subheader(
+    f"Ultime News Raccolte ({dati_news['totale_notizie']} articoli)"
+)
+for n in dati_news["notizie"][:5]:  # Mostra le prime 5 notizie come test
+    st.write(f"**[{n['asset_riferimento']}]** {n['titolo']} *({n['data']})*")
+
