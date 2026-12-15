@@ -6,7 +6,7 @@ import requests
 import streamlit as st
 
 FILE_OUTPUT = "news_mercati.json"
-TITOLI_DA_MONITORARE = ["AAPL", "NVDA", "MSFT", "TSLA", "AMZN", "META", "GOOGL"]
+TITOLI_DA_MONITORARE = ["AAPL", "NVDA", "MSFT", "TSLA", "AMZN", "META", "GOOGL","GE"]
 
 FONTI_RSS_ITALIA = {
     "ANSA Economia (IT)": (
