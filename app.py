@@ -1,39 +1,19 @@
-import streamlit as st
-import pandas as pd
-import numpy as np
-import yfinance as yf
-import json
-import requests
 from datetime import datetime, timezone
-from streamlit_autorefresh import st_autorefresh
-from sqlalchemy import create_engine
-
+import json
+from aggiorna_news import genera_json
+from motore_analisi import genera_merge_completo
+import numpy as np
+import pandas as pd
+import requests
+from sqlalchemy import create_engine, text
 import streamlit as st
-from aggiorna_news import genera_json  # Importa la funzione dal tuo file
-
-
-# Esegue la raccolta dati solo 1 volta ogni ora (3600 secondi)
-@st.cache_data(ttl=3600)
-def ottieni_dati_news():
-    genera_json()  # Crea/aggiorna il file news_mercati.json
-    import json
-
-    with open("news_mercati.json", "r", encoding="utf-8") as f:
-        return json.load(f)
-
-
-dati_news = ottieni_dati_news()
-st.write(f"Notizie caricate: {dati_news['totale_notizie']}")
-
-
+from streamlit_autorefresh import st_autorefresh
+import yfinance as yf
 
 st.set_page_config(
-    page_title="Swing & Macro Signal Engine",
-    page_icon="📊",
-    layout="wide"
+    page_title="Swing & Macro Signal Engine", page_icon="📊", layout="wide"
 )
 
-# Refresh automatico ogni 5 minuti
 st_autorefresh(interval=5 * 60 * 1000, key="datarefresh")
 
 @st.cache_resource
@@ -42,23 +22,32 @@ def get_db_engine():
     if db_url.startswith("postgres://"):
         db_url = db_url.replace("postgres://", "postgresql://", 1)
     return create_engine(
-        db_url,
-        connect_args={"prepare_threshold": None},
-        pool_pre_ping=True
+        db_url, connect_args={"prepare_threshold": None}, pool_pre_ping=True
     )
 
 engine = get_db_engine()
 
-st.title("📊 Motore di Analisi Settimanale & Simulatore Trading")
-st.caption(f"Orizzonte: **Settimane (Swing)** | Aggiornamento UTC: **{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')}**")
+@st.cache_data(ttl=290)
+def ottieni_dati_news():
+    genera_json()
+    with open("news_mercati.json", "r", encoding="utf-8") as f:
+        return json.load(f)
 
-# --- 1. FUNZIONI DI CALCOLO TECNICO (RSI & ATR) ---
+dati_news = ottieni_dati_news()
+
+st.title("📊 Motore di Analisi Settimanale & Simulatore Trading")
+st.caption(
+    "Orizzonte: **Settimane (Swing)** | Aggiornamento UTC:"
+    f" **{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')}** |"
+    " Auto-Refresh: **5 min**"
+)
+
 def calcola_rsi(series, period=14):
     if len(series) < period + 1:
         return None
     delta = series.diff()
-    gain = (delta.where(delta > 0, 0)).ewm(alpha=1/period, adjust=False).mean()
-    loss = (-delta.where(delta < 0, 0)).ewm(alpha=1/period, adjust=False).mean()
+    gain = (delta.where(delta > 0, 0)).ewm(alpha=1 / period, adjust=False).mean()
+    loss = (-delta.where(delta < 0, 0)).ewm(alpha=1 / period, adjust=False).mean()
     rs = gain / loss.replace(0, np.nan)
     rsi = 100 - (100 / (1 + rs))
     return round(float(rsi.iloc[-1]), 2) if not pd.isna(rsi.iloc[-1]) else None
@@ -70,12 +59,15 @@ def calcola_atr(hist, period=14):
     high_close = np.abs(hist["High"] - hist["Close"].shift())
     low_close = np.abs(hist["Low"] - hist["Close"].shift())
     tr = pd.concat([high_low, high_close, low_close], axis=1).max(axis=1)
-    atr = tr.ewm(alpha=1/period, adjust=False).mean()
+    atr = tr.ewm(alpha=1 / period, adjust=False).mean()
     return float(atr.iloc[-1]) if not pd.isna(atr.iloc[-1]) else None
-def genera_segnale_settimanale(prezzo, sma20, sma50, rsi, fng_score, vix_val, is_crypto=False):
+
+def genera_segnale_settimanale(
+    prezzo, sma20, sma50, rsi, fng_score, vix_val, is_crypto=False
+):
     punti = 0
     motivi = []
-    
+
     if sma20 and sma50:
         if prezzo > sma20 and sma20 > sma50:
             punti += 2
@@ -89,7 +81,7 @@ def genera_segnale_settimanale(prezzo, sma20, sma50, rsi, fng_score, vix_val, is
         else:
             punti -= 1
             motivi.append("Sotto resistenza SMA50")
-            
+
     if rsi is not None:
         if rsi < 32:
             punti += 2
@@ -100,7 +92,7 @@ def genera_segnale_settimanale(prezzo, sma20, sma50, rsi, fng_score, vix_val, is
         elif 45 <= rsi <= 60:
             punti += 1
             motivi.append(f"Momentum Sano (RSI {rsi})")
-            
+
     if is_crypto and fng_score is not None:
         if fng_score < 25:
             punti += 1
@@ -126,10 +118,8 @@ def genera_segnale_settimanale(prezzo, sma20, sma50, rsi, fng_score, vix_val, is
         verdetto = "🟠 ALLEGGERIRE / SELL"
     else:
         verdetto = "🔴 FORTE VENDITA"
-        
-    return verdetto, " | ".join(motivi) if motivi else "Nessun segnale chiaro"
 
-# --- 2. SCARICAMENTO DATI MACRO, SENTIMENT E STORICO 6 MESI ---
+    return verdetto, " | ".join(motivi) if motivi else "Nessun segnale chiaro"
 @st.cache_data(ttl=280)
 def analizza_mercati_settimanali():
     fng_value = None
@@ -153,6 +143,7 @@ def analizza_mercati_settimanali():
             tnx_val = float(tnx_hist["Close"].iloc[-1])
     except Exception:
         pass
+
     assets = {
         "BTC-USD": ("Bitcoin (BTC/USD)", "Crypto", True),
         "ETH-USD": ("Ethereum (ETH/USD)", "Crypto", True),
@@ -160,7 +151,7 @@ def analizza_mercati_settimanali():
         "^GSPC": ("S&P 500 (USA)", "Indici Azionari", False),
         "FTSEMIB.MI": ("FTSE MIB (Italia)", "Indici Azionari", False),
         "EURUSD=X": ("Cambio EUR/USD", "Valute", False),
-        "GC=F": ("Oro (Gold Futures)", "Materie Prime", False)
+        "GC=F": ("Oro (Gold Futures)", "Materie Prime", False),
     }
 
     risultati_analisi = []
@@ -174,25 +165,33 @@ def analizza_mercati_settimanali():
             if len(hist) >= 50:
                 close = hist["Close"]
                 prezzo_attuale = float(close.iloc[-1])
-                prezzo_7gg = float(close.iloc[-6]) if len(close) >= 6 else prezzo_attuale
+                prezzo_7gg = (
+                    float(close.iloc[-6]) if len(close) >= 6 else prezzo_attuale
+                )
                 var_7gg = ((prezzo_attuale - prezzo_7gg) / prezzo_7gg) * 100
-                
+
                 sma20 = round(float(close.tail(20).mean()), 4)
                 sma50 = round(float(close.tail(50).mean()), 4)
                 rsi14 = calcola_rsi(close, period=14)
                 atr14 = calcola_atr(hist, period=14)
-                
-                if atr14:
-                    stop_loss = round(prezzo_attuale - (1.5 * atr14), 4)
-                    take_profit = round(prezzo_attuale + (3.0 * atr14), 4)
-                else:
-                    stop_loss = None
-                    take_profit = None
-                
-                segnale, dettagli = genera_segnale_settimanale(
-                    prezzo_attuale, sma20, sma50, rsi14, fng_value, vix_val, is_crypto
+
+                stop_loss = (
+                    round(prezzo_attuale - (1.5 * atr14), 4) if atr14 else None
                 )
-                
+                take_profit = (
+                    round(prezzo_attuale + (3.0 * atr14), 4) if atr14 else None
+                )
+
+                segnale, dettagli = genera_segnale_settimanale(
+                    prezzo_attuale,
+                    sma20,
+                    sma50,
+                    rsi14,
+                    fng_value,
+                    vix_val,
+                    is_crypto,
+                )
+
                 risultati_analisi.append({
                     "Categoria": cat,
                     "Asset": nome,
@@ -204,16 +203,15 @@ def analizza_mercati_settimanali():
                     "Stop Loss (Rif. Long)": stop_loss,
                     "Take Profit (Rif. Long)": take_profit,
                     "Segnale Settimanale": segnale,
-                    "Analisi Tecnica & Macro": dettagli
+                    "Analisi Tecnica & Macro": dettagli,
                 })
-                
-                df_chart = pd.DataFrame({
+
+                storico_grafici[nome] = pd.DataFrame({
                     "Prezzo Chiusura": close,
                     "SMA 20g": close.rolling(20).mean(),
-                    "SMA 50g": close.rolling(50).mean()
+                    "SMA 50g": close.rolling(50).mean(),
                 }).dropna()
-                storico_grafici[nome] = df_chart
-                
+
                 records_db.append({
                     "timestamp_utc": now_iso,
                     "categoria": cat,
@@ -221,46 +219,82 @@ def analizza_mercati_settimanali():
                     "simbolo": sym,
                     "valore": round(prezzo_attuale, 4),
                     "variazione_24h": round(var_7gg, 2),
-                    "fonte": f"Signal: {segnale}"
+                    "fonte": f"Signal: {segnale}",
                 })
         except Exception:
             pass
 
-    return pd.DataFrame(risultati_analisi), pd.DataFrame(records_db), storico_grafici, fng_value, fng_class, vix_val, tnx_val
+    return (
+        pd.DataFrame(risultati_analisi),
+        pd.DataFrame(records_db),
+        storico_grafici,
+        fng_value,
+        fng_class,
+        vix_val,
+        tnx_val,
+    )
 
-df_segnali, df_db_save, dict_grafici, fng_val, fng_txt, vix, tnx = analizza_mercati_settimanali()
+(
+    df_segnali,
+    df_db_save,
+    dict_grafici,
+    fng_val,
+    fng_txt,
+    vix,
+    tnx,
+) = analizza_mercati_settimanali()
 
 if not df_db_save.empty:
     try:
-        df_db_save.to_sql("market_snapshots", engine, if_exists="append", index=False)
+        df_db_save.to_sql(
+            "market_snapshots", engine, if_exists="append", index=False
+        )
         st.toast("✅ Dati, segnali e livelli ATR salvati su Supabase!", icon="💾")
     except Exception as e:
         st.error(f"Errore DB: {e}")
 
-# --- 3. PANNELLO CONTESTO MACROECONOMICO ---
 st.subheader("🌍 Contesto Macroeconomico & Sentiment Globale")
-c1, c2, c3 = st.columns(3)
+c1, c2, c3, c4 = st.columns(4)
 with c1:
-    st.metric("Crypto Fear & Greed", f"{int(fng_val)}/100 ({fng_txt})" if fng_val else "N/D")
+    st.metric(
+        "Crypto Fear & Greed",
+        f"{int(fng_val)}/100 ({fng_txt})" if fng_val else "N/D",
+    )
 with c2:
-    st.metric("Indice Volatilità VIX (Wall Street)", f"{vix:.2f}" if vix else "N/D")
+    st.metric(
+        "Indice Volatilità VIX (Wall Street)", f"{vix:.2f}" if vix else "N/D"
+    )
 with c3:
     st.metric("Rendimento Treasury USA 10Y", f"{tnx:.2f}%" if tnx else "N/D")
+with c4:
+    st.metric(
+        "Notizie Analizzate (Live)",
+        f"{dati_news.get('totale_notizie', 0)} articoli",
+    )
 
 st.divider()
 
 if dati_news.get("errore"):
     st.error(dati_news["errore"])
 
+st.subheader(
+    "🧠 Calcolatore Merge: Tecnico Streamlit + News Live (Aggiornamento ogni 5"
+    " min)"
+)
+df_merge = genera_merge_completo(df_segnali, dati_news)
+if not df_merge.empty:
+    st.dataframe(df_merge, use_container_width=True, hide_index=True)
 
-# --- 4. LAYOUT A DUE COLONNE: SEGNALI A SINISTRA + SIMULATORE & PORTAFOGLIO A DESTRA ---
+st.divider()
 col_sx, col_dx = st.columns([1.65, 1.35])
 
 with col_dx:
     with st.container(border=True):
         st.subheader("🎮 Simulatore & Portafoglio Virtuale")
         if not df_segnali.empty:
-            sim_asset = st.selectbox("Scegli Asset:", df_segnali["Asset"].tolist(), key="sim_asset")
+            sim_asset = st.selectbox(
+                "Scegli Asset:", df_segnali["Asset"].tolist(), key="sim_asset"
+            )
             riga_asset = df_segnali[df_segnali["Asset"] == sim_asset].iloc[0]
             prezzo_ingresso = float(riga_asset["Prezzo Attuale"])
             sl_tecnico = float(riga_asset["Stop Loss (Rif. Long)"])
@@ -268,16 +302,25 @@ with col_dx:
 
             c_dir, c_cap = st.columns(2)
             with c_dir:
-                direzione = st.radio("Operazione:", ["Long", "Short"], format_func=lambda x: "🟢 Acquisto (Long)" if x == "Long" else "🔴 Vendita (Short)")
+                direzione = st.radio(
+                    "Operazione:",
+                    ["Long", "Short"],
+                    format_func=lambda x: (
+                        "🟢 Acquisto (Long)"
+                        if x == "Long"
+                        else "🔴 Vendita (Short)"
+                    ),
+                )
             with c_cap:
-                capitale = st.number_input("Capitale (€/$):", min_value=10.0, value=1000.0, step=100.0)
+                capitale = st.number_input(
+                    "Capitale (€/$):", min_value=10.0, value=1000.0, step=100.0
+                )
                 leva = st.slider("Leva:", min_value=1, max_value=10, value=1)
 
-            esposizione = capitale * leva
-            quantita = esposizione / prezzo_ingresso
-
+            quantita = (capitale * leva) / prezzo_ingresso
             distanza_sl = abs(prezzo_ingresso - sl_tecnico)
             distanza_tp = abs(tp_tecnico - prezzo_ingresso)
+
             if direzione == "Short":
                 sl_finale = round(prezzo_ingresso + distanza_sl, 4)
                 tp_finale = round(prezzo_ingresso - distanza_tp, 4)
@@ -285,16 +328,21 @@ with col_dx:
                 sl_finale = sl_tecnico
                 tp_finale = tp_tecnico
 
-            st.markdown(f"**Prezzo Attuale:** `{prezzo_ingresso}` | **Quantità:** `{quantita:.4f}`")
-            
+            st.markdown(
+                f"**Prezzo Attuale:** `{prezzo_ingresso}` | **Quantità:**"
+                f" `{quantita:.4f}`"
+            )
             m1, m2 = st.columns(2)
             with m1:
                 st.error(f"🛑 **SL:** `{sl_finale}`")
             with m2:
                 st.success(f"🎯 **TP:** `{tp_finale}`")
 
-            # PULSANTE PER SALVARE E MONITORARE NEL TEMPO SU SUPABASE
-            if st.button("💾 Apri Posizione Simulata Reale", type="primary", use_container_width=True):
+            if st.button(
+                "💾 Apri Posizione Simulata Reale",
+                type="primary",
+                use_container_width=True,
+            ):
                 try:
                     nuovo_trade = pd.DataFrame([{
                         "asset": sim_asset,
@@ -304,28 +352,42 @@ with col_dx:
                         "prezzo_ingresso": float(prezzo_ingresso),
                         "stop_loss": float(sl_finale),
                         "take_profit": float(tp_finale),
-                        "stato": "APERTA"
+                        "stato": "APERTA",
                     }])
-                    nuovo_trade.to_sql("simulated_trades", engine, if_exists="append", index=False)
-                    st.toast("✅ Posizione salvata! Verrà monitorata ai prezzi reali.", icon="🚀")
+                    nuovo_trade.to_sql(
+                        "simulated_trades",
+                        engine,
+                        if_exists="append",
+                        index=False,
+                    )
+                    st.toast("✅ Posizione salvata su Supabase!", icon="🚀")
                     st.rerun()
                 except Exception as e:
-                    st.error(f"Errore salvataggio operazione: {e}")
+                    st.error(f"Errore salvataggio: {e}")
 
             st.divider()
-            
-            # --- MONITORAGGIO OPERAZIONI APERTE AI PREZZI REALI ---
             st.markdown("#### 💼 Le mie Posizioni Simulate Aperte")
             try:
-                df_trades = pd.read_sql("SELECT * FROM simulated_trades WHERE stato = 'APERTA' ORDER BY created_at DESC", engine)
+                df_trades = pd.read_sql(
+                    "SELECT * FROM simulated_trades WHERE stato = 'APERTA'"
+                    " ORDER BY created_at DESC",
+                    engine,
+                )
                 if not df_trades.empty:
-                    mappa_prezzi = dict(zip(df_segnali["Asset"], df_segnali["Prezzo Attuale"]))
-                    
+                    mappa_prezzi = dict(
+                        zip(df_segnali["Asset"], df_segnali["Prezzo Attuale"])
+                    )
                     for _, tr in df_trades.iterrows():
-                        p_att = float(mappa_prezzi.get(tr["asset"], tr["prezzo_ingresso"]))
+                        p_att = float(
+                            mappa_prezzi.get(
+                                tr["asset"], tr["prezzo_ingresso"]
+                            )
+                        )
                         p_ing = float(tr["prezzo_ingresso"])
-                        q_tr = (float(tr["capitale"]) * int(tr["leva"])) / p_ing
-                        
+                        q_tr = (
+                            float(tr["capitale"]) * int(tr["leva"])
+                        ) / p_ing
+
                         if tr["direzione"] == "Long":
                             pnl = (p_att - p_ing) * q_tr
                             colpito_tp = p_att >= float(tr["take_profit"])
@@ -334,102 +396,128 @@ with col_dx:
                             pnl = (p_ing - p_att) * q_tr
                             colpito_tp = p_att <= float(tr["take_profit"])
                             colpito_sl = p_att >= float(tr["stop_loss"])
-                            
+
                         pnl_pct = (pnl / float(tr["capitale"])) * 100
-                        
-                        if colpito_tp:
-                            badge = "🎯 TARGET RAGGIUNTO!"
-                        elif colpito_sl:
-                            badge = "🛑 STOP LOSS COLPITO!"
-                        else:
-                            badge = "⏳ IN CORSO"
+                        badge = (
+                            "🎯 TARGET!"
+                            if colpito_tp
+                            else (
+                                "🛑 STOP LOSS!" if colpito_sl else "⏳ IN CORSO"
+                            )
+                        )
 
                         with st.container(border=True):
-                            st.markdown(f"**{tr['asset']}** ({tr['direzione']} {tr['leva']}x) — `{badge}`")
-                            st.caption(f"Ingresso: `{p_ing}` → Attuale: `{p_att}` | Cap: `{tr['capitale']}`")
+                            st.markdown(
+                                f"**{tr['asset']}** ({tr['direzione']}"
+                                f" {tr['leva']}x) — `{badge}`"
+                            )
+                            st.caption(
+                                f"Ingresso: `{p_ing}` → Attuale: `{p_att}` |"
+                                f" Cap: `{tr['capitale']}`"
+                            )
                             if pnl >= 0:
-                                st.success(f"Profitto Reale: **+{pnl:.2f} €/$ ({pnl_pct:+.2f}%)**")
+                                st.success(
+                                    f"Profitto Reale: **+{pnl:.2f} €/$"
+                                    f" ({pnl_pct:+.2f}%)**"
+                                )
                             else:
-                                st.error(f"Perdita Reale: **{pnl:.2f} €/$ ({pnl_pct:+.2f}%)**")
-                                
-                            if st.button("Chiudi Posizione", key=f"close_{tr['id']}"):
-                                from sqlalchemy import text
+                                st.error(
+                                    f"Perdita Reale: **{pnl:.2f} €/$"
+                                    f" ({pnl_pct:+.2f}%)**"
+                                )
+
+                            if st.button(
+                                "Chiudi Posizione", key=f"close_{tr['id']}"
+                            ):
                                 with engine.begin() as conn:
-                                    conn.execute(text("UPDATE simulated_trades SET stato = 'CHIUSA' WHERE id = :id"), {"id": int(tr["id"])})
+                                    conn.execute(
+                                        text(
+                                            "UPDATE simulated_trades SET stato"
+                                            " = 'CHIUSA' WHERE id = :id"
+                                        ),
+                                        {"id": int(tr["id"])},
+                                    )
                                 st.rerun()
                 else:
-                    st.info("Nessuna posizione aperta. Clicca su 'Apri Posizione Simulata Reale' qui sopra per iniziare a tracciare un'operazione.")
+                    st.info("Nessuna posizione aperta.")
             except Exception as e:
-                st.warning(f"Verifica di aver creato la tabella 'simulated_trades' su Supabase: {e}")
+                st.warning(f"Errore lettura posizioni: {e}")
 
 with col_sx:
     st.subheader("🎯 Segnali Operativi & Gestione Rischio")
-
     if not df_segnali.empty:
         candidati_buy = df_segnali[
-            df_segnali["Segnale Settimanale"].str.contains("ACQUISTO|ACCUMULO") | (df_segnali["RSI (14g)"] < 30)
+            df_segnali["Segnale Settimanale"].str.contains("ACQUISTO|ACCUMULO")
+            | (df_segnali["RSI (14g)"] < 30)
         ].sort_values(by="RSI (14g)", ascending=True)
 
         candidati_sell = df_segnali[
-            df_segnali["Segnale Settimanale"].str.contains("VENDITA|ALLEGGERIRE")
+            df_segnali["Segnale Settimanale"].str.contains(
+                "VENDITA|ALLEGGERIRE"
+            )
         ].sort_values(by="RSI (14g)", ascending=False)
 
         box1, box2 = st.columns(2)
         with box1:
-            st.info("🔍 **Riferimenti Tecnici Rialzisti / Rimbalzo (Top 2):**")
-            if not candidati_buy.empty:
-                for _, row in candidati_buy.head(2).iterrows():
-                    st.write(f"• **{row['Asset']}** (`{row['Prezzo Attuale']}`) → RSI: `{row['RSI (14g)']}` | Target TP: `{row['Take Profit (Rif. Long)']}`")
-            else:
-                st.write("Nessun asset in zona ideale di acquisto oggi (Mercato debole: attendere).")
-
+            st.info("🔍 **Riferimenti Tecnici Rialzisti (Top 2):**")
+            for _, row in candidati_buy.head(2).iterrows():
+                st.write(
+                    f"• **{row['Asset']}** (`{row['Prezzo Attuale']}`) → RSI:"
+                    f" `{row['RSI (14g)']}` | TP:"
+                    f" `{row['Take Profit (Rif. Long)']}`"
+                )
         with box2:
-            st.warning("⚠️ **Riferimenti Tecnici di Debolezza / Copertura (Top 2):**")
-            if not candidati_sell.empty:
-                for _, row in candidati_sell.head(2).iterrows():
-                    st.write(f"• **{row['Asset']}** (`{row['Prezzo Attuale']}`) → {row['Segnale Settimanale']}")
-            else:
-                st.write("Nessun segnale critico di vendita rilevato.")
+            st.warning("⚠️ **Riferimenti Tecnici di Debolezza (Top 2):**")
+            for _, row in candidati_sell.head(2).iterrows():
+                st.write(
+                    f"• **{row['Asset']}** (`{row['Prezzo Attuale']}`) →"
+                    f" {row['Segnale Settimanale']}"
+                )
 
         st.dataframe(df_segnali, use_container_width=True, hide_index=True)
-        st.caption("ℹ️ *Stop Loss (-1.5x ATR) e Take Profit (+3.0x ATR) calcolati sulla volatilità a 14 giorni.*")
-    else:
-        st.warning("Impossibile caricare i dati storici al momento.")
 
     st.divider()
-
     st.subheader("📈 Analisi Visiva: Prezzo vs Medie Mobili (Ultimi 6 Mesi)")
     if dict_grafici:
-        asset_scelto = st.selectbox("Seleziona l'asset da ispezionare sul grafico:", list(dict_grafici.keys()))
-        st.line_chart(
-            dict_grafici[asset_scelto],
-            color=["#00CC96", "#FFA15A", "#EF553B"]
+        asset_scelto = st.selectbox(
+            "Seleziona l'asset da ispezionare sul grafico:",
+            list(dict_grafici.keys()),
         )
-        st.caption("Legenda: **Verde** = Prezzo | **Arancione** = SMA 20g | **Rosso** = SMA 50g")
+        st.line_chart(
+            dict_grafici[asset_scelto], color=["#00CC96", "#FFA15A", "#EF553B"]
+        )
 
     with st.expander("📂 Consulta Storico Salvato nel Database Supabase"):
         try:
-            df_hist = pd.read_sql("SELECT * FROM market_snapshots ORDER BY timestamp_utc DESC LIMIT 30", engine)
+            df_hist = pd.read_sql(
+                "SELECT * FROM market_snapshots ORDER BY timestamp_utc DESC"
+                " LIMIT 30",
+                engine,
+            )
             st.dataframe(df_hist, use_container_width=True, hide_index=True)
         except Exception as e:
             st.write(f"In attesa dati: {e}")
 
-
-# Esegue la raccolta dati solo 1 volta ogni ora (3600 secondi) per non rallentare l'app
-@st.cache_data(ttl=3600)
-def ottieni_dati_news():
-    genera_json()  # Genera/aggiorna il file news_mercati.json
-    with open("news_mercati.json", "r", encoding="utf-8") as f:
-        return json.load(f)
-
-
-# Carica i dati in memoria
-dati_news = ottieni_dati_news()
-
-# Mostra un'anteprima nella tua dashboard per verificare che funzioni
+st.divider()
 st.subheader(
-    f"Ultime News Raccolte ({dati_news['totale_notizie']} articoli)"
+    "📰 Feed Notizie Live & Riferimenti Titoli"
+    f" ({dati_news.get('totale_notizie', 0)} articoli)"
 )
-for n in dati_news["notizie"][:5]:  # Mostra le prime 5 notizie come test
-    st.write(f"**[{n['asset_riferimento']}]** {n['titolo']} *({n['data']})*")
-
+tutte_news = dati_news.get("notizie", [])
+if tutte_news:
+    opzioni_filtro = ["Tutte"] + sorted(
+        list(set(n["asset_riferimento"] for n in tutte_news))
+    )
+    filtro_scelto = st.selectbox(
+        "Filtra notizie per Titolo / Asset di riferimento:", opzioni_filtro
+    )
+    news_filtrate = (
+        tutte_news
+        if filtro_scelto == "Tutte"
+        else [n for n in tutte_news if n["asset_riferimento"] == filtro_scelto]
+    )
+    for n in news_filtrate[:15]:
+        st.markdown(
+            f"**`[{n['asset_riferimento']}]`** {n['titolo']} *({n['data']} -"
+            f" {n.get('fonte', '')})*"
+        )
