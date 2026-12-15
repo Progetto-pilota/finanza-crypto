@@ -548,7 +548,7 @@ if tutte_news:
         if filtro_scelto == "Tutte"
         else [n for n in tutte_news if n["asset_riferimento"] == filtro_scelto]
     )
-     for n in news_filtrate:
+    for n in news_filtrate:
         st.markdown(
             f"**`[{n['asset_riferimento']}]`** {n['titolo']} *({n['data']} -"
             f" {n.get('fonte', '')})*"
