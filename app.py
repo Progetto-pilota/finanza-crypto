@@ -412,7 +412,37 @@ with col_dx:
                 )
                 leva = st.slider("Leva:", min_value=1, max_value=10, value=1)
 
-            quantita = (capitale * leva) / prezzo_ingresso
+            # --- PARAMETRI SPESE BROKER CONFIGURABILI ---
+            with st.expander("⚙️ Imposta Commissioni & Spese Broker (%)"):
+                f1, f2 = st.columns(2)
+                with f1:
+                    comm_tot_pct = st.number_input(
+                        "Comm. + Spread (A/R %):",
+                        min_value=0.0,
+                        max_value=5.0,
+                        value=0.20,
+                        step=0.05,
+                    )
+                with f2:
+                    overnight_pct = st.number_input(
+                        "Costo Leva/Short (% al giorno):",
+                        min_value=0.0,
+                        max_value=1.0,
+                        value=0.02,
+                        step=0.01,
+                    )
+
+            esposizione = capitale * leva
+            quantita = esposizione / prezzo_ingresso
+
+            # Calcolo spese immediate sul controvalore totale (Capitale * Leva)
+            spese_comm_stimate = esposizione * (comm_tot_pct / 100.0)
+            costo_giornaliero = (
+                (esposizione * (overnight_pct / 100.0))
+                if (leva > 1 or direzione == "Short")
+                else 0.0
+            )
+
             distanza_sl = abs(prezzo_ingresso - sl_tecnico)
             distanza_tp = abs(tp_tecnico - prezzo_ingresso)
 
@@ -424,9 +454,15 @@ with col_dx:
                 tp_finale = tp_tecnico
 
             st.markdown(
-                f"**Prezzo Attuale:** `{prezzo_ingresso}` | **Quantità:**"
-                f" `{quantita:.4f}`"
+                f"**Prezzo:** `{prezzo_ingresso}` | **Valore Reale:**"
+                f" `{esposizione:.0f} €/$` | **Q.tà:** `{quantita:.4f}`"
             )
+            st.caption(
+                f"💸 **Spese Broker Stimate:** `{spese_comm_stimate:.2f} €/$`"
+                f" (Comm. {comm_tot_pct}%) + `{costo_giornaliero:.2f} €/g`"
+                " (Overnight)"
+            )
+
             m1, m2 = st.columns(2)
             with m1:
                 st.error(f"🛑 **SL:** `{sl_finale}`")
@@ -472,6 +508,8 @@ with col_dx:
                     mappa_prezzi = dict(
                         zip(df_segnali["Asset"], df_segnali["Prezzo Attuale"])
                     )
+                    ora_attuale = datetime.now(timezone.utc)
+
                     for _, tr in df_trades.iterrows():
                         p_att = float(
                             mappa_prezzi.get(
@@ -479,20 +517,43 @@ with col_dx:
                             )
                         )
                         p_ing = float(tr["prezzo_ingresso"])
-                        q_tr = (
-                            float(tr["capitale"]) * int(tr["leva"])
-                        ) / p_ing
+                        cap_tr = float(tr["capitale"])
+                        leva_tr = int(tr["leva"])
+                        esp_tr = cap_tr * leva_tr
+                        q_tr = esp_tr / p_ing
+
+                        # Calcola i giorni trascorsi dall'apertura per i costi overnight
+                        giorni_aperta = 0
+                        if pd.notnull(tr.get("created_at")):
+                            dt_apertura = pd.to_datetime(
+                                tr["created_at"], utc=True
+                            )
+                            giorni_aperta = max(
+                                0, (ora_attuale - dt_apertura).days
+                            )
+
+                        # Calcola Spese Broker totali (Commissioni A/R + Overnight)
+                        spese_comm = esp_tr * (comm_tot_pct / 100.0)
+                        spese_swap = (
+                            (esp_tr * (overnight_pct / 100.0) * giorni_aperta)
+                            if (leva_tr > 1 or tr["direzione"] == "Short")
+                            else 0.0
+                        )
+                        spese_totali = spese_comm + spese_swap
 
                         if tr["direzione"] == "Long":
-                            pnl = (p_att - p_ing) * q_tr
+                            pnl_lordo = (p_att - p_ing) * q_tr
                             colpito_tp = p_att >= float(tr["take_profit"])
                             colpito_sl = p_att <= float(tr["stop_loss"])
                         else:
-                            pnl = (p_ing - p_att) * q_tr
+                            pnl_lordo = (p_ing - p_att) * q_tr
                             colpito_tp = p_att <= float(tr["take_profit"])
                             colpito_sl = p_att >= float(tr["stop_loss"])
 
-                        pnl_pct = (pnl / float(tr["capitale"])) * 100
+                        # Sottrae sempre le spese del broker dal risultato!
+                        pnl_netto = pnl_lordo - spese_totali
+                        pnl_pct = (pnl_netto / cap_tr) * 100
+
                         badge = (
                             "🎯 TARGET!"
                             if colpito_tp
@@ -504,20 +565,25 @@ with col_dx:
                         with st.container(border=True):
                             st.markdown(
                                 f"**{tr['asset']}** ({tr['direzione']}"
-                                f" {tr['leva']}x) — `{badge}`"
+                                f" {leva_tr}x) — `{badge}`"
                             )
                             st.caption(
                                 f"Ingresso: `{p_ing}` → Attuale: `{p_att}` |"
-                                f" Cap: `{tr['capitale']}`"
+                                f" Valore: `{esp_tr:.0f} €/$`"
                             )
-                            if pnl >= 0:
+                            st.caption(
+                                f"Lordo: `{pnl_lordo:+.2f}` | Spese Broker:"
+                                f" `-{spese_totali:.2f} €/$` ({giorni_aperta}gg)"
+                            )
+
+                            if pnl_netto >= 0:
                                 st.success(
-                                    f"Profitto Reale: **+{pnl:.2f} €/$"
+                                    f"Netto Reale: **+{pnl_netto:.2f} €/$"
                                     f" ({pnl_pct:+.2f}%)**"
                                 )
                             else:
                                 st.error(
-                                    f"Perdita Reale: **{pnl:.2f} €/$"
+                                    f"Netto Reale: **{pnl_netto:.2f} €/$"
                                     f" ({pnl_pct:+.2f}%)**"
                                 )
 
