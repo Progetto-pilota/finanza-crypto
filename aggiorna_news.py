@@ -6,33 +6,25 @@ import requests
 import streamlit as st
 
 FILE_OUTPUT = "news_mercati.json"
-TITOLI_DA_MONITORARE = ["AAPL", "NVDA", "MSFT", "TSLA", "AMZN", "META", "GOOGL","GE"]
+TITOLI_DA_MONITORARE = ["AAPL", "NVDA", "MSFT", "TSLA", "AMZN", "META", "GOOGL", "GE"]
 
 FONTI_RSS_ITALIA = {
-    "ANSA Economia (IT)": (
-        "https://ansa.it" + "/sito/notizie/economia/economia_rss.xml"
-    ),
-    "Investing.com (IT)": "https://investing.com" + "/rss/news.rss",
-    "Cointelegraph (IT)": "https://cointelegraph.com" + "/rss",
+    "ANSA Economia (IT)": "https://ansa.it",
+    "Investing.com (IT)": "https://investing.com",
+    "Cointelegraph (IT)": "https://cointelegraph.com",
+    "Aerospazio Avio & GE (IT)": "https://google.com",
 }
 
 MAPPA_ASSET = {
-    "BTC/USD (Bitcoin)": [
-        "bitcoin", "btc", "crypto", "cripto", "etf", "sec", "binance", "coinbase", "halving"
-    ],
+    "BTC/USD (Bitcoin)": ["bitcoin", "btc", "crypto", "cripto", "etf", "sec", "binance", "coinbase", "halving"],
     "ETH/USD (Ethereum)": ["ethereum", "eth", "vitalik", "defi"],
     "SOL/USD (Solana)": ["solana", "sol"],
     "ORO (Gold)": ["gold", "oro", "bullion", "precious metals", "safe haven", "bene rifugio"],
-    "EUR/USD & Tassi": [
-        "fed", "powell", "bce", "lagarde", "inflation", "inflazione", "yields", "rendimenti", "rates", "tassi", "dollar", "dollaro", "euro"
-    ],
-    "S&P 500 (USA)": [
-        "s&p", "wall street", "nasdaq", "dow", "us stocks", "economy", "recession", "recessione", "gdp", "pil", "tariff", "dazi"
-    ],
-    "FTSE MIB (Italia)": [
-        "italy", "italia", "ftse mib", "piazza affari", "milano", "borsa italiana"
-    ],
-    # --- TITOLI ITALIANI ---
+    "EUR/USD & Tassi": ["fed", "powell", "bce", "lagarde", "inflation", "inflazione", "yields", "rendimenti", "rates", "tassi", "dollar", "dollaro", "euro"],
+    "S&P 500 (USA)": ["s&p", "wall street", "nasdaq", "dow", "us stocks", "economy", "recession", "recessione", "gdp", "pil", "tariff", "dazi"],
+    "FTSE MIB (Italia)": ["italy", "italia", "ftse mib", "piazza affari", "milano", "borsa italiana"],
+    "GE (GE Aerospace)": ["ge aerospace", "general electric", "larry culp", "motori aerei", "jet engine", "leap", "cfm"],
+    "AVIO.MI (Avio S.p.A.)": ["avio", "vega", "vega c", "ariane", "colleferro", "lanciatori", "propulsione spaziale", "esa"],
     "ENI.MI (Eni)": ["eni", "descalzi", "petrolio", "gas naturale"],
     "ISP.MI (Intesa Sanpaolo)": ["intesa sanpaolo", "intesa", "messina"],
     "UCG.MI (UniCredit)": ["unicredit", "orcel"],
@@ -40,11 +32,9 @@ MAPPA_ASSET = {
     "STLAM.MI (Stellantis)": ["stellantis", "elkann", "filosa", "fiat", "jeep"],
     "LDO.MI (Leonardo)": ["leonardo", "cingolani", "difesa", "aerospazio"],
     "ENEL.MI (Enel)": ["enel", "cattaneo", "rinnovabili"],
-    # --- TITOLI EUROPEI ---
     "ASML.AS (ASML - Olanda)": ["asml", "litografia", "semiconduttori europa"],
     "SAP.DE (SAP - Germania)": ["sap ", "software aziendale"],
     "MC.PA (LVMH - Francia)": ["lvmh", "arnault", "lusso", "louis vuitton"],
-    # --- TITOLI USA ---
     "AAPL (Apple)": ["apple", "iphone", "mac", "tim cook", "ios"],
     "NVDA (Nvidia)": ["nvidia", "jensen huang", "gpu", "ai chip", "chip ai", "semiconductor", "intelligenza artificiale"],
     "MSFT (Microsoft)": ["microsoft", "azure", "openai", "satya nadella", "windows"],
@@ -74,8 +64,7 @@ def ottieni_chiave_api():
     return os.environ.get("FINNHUB_API_KEY", "").strip()
 
 def scarica_news_generali(categoria, api_key):
-    dominio = "finnhub" + ".io"
-    url = f"https://{dominio}/api/v1/news"
+    url = "https://finnhub.io"
     parametri = {"category": categoria, "token": api_key}
     r = requests.get(url, params=parametri, timeout=5)
     r.raise_for_status()
@@ -97,8 +86,7 @@ def scarica_news_generali(categoria, api_key):
 def scarica_news_titolo(simbolo, api_key):
     oggi = datetime.now().strftime("%Y-%m-%d")
     tre_giorni_fa = (datetime.now() - timedelta(days=3)).strftime("%Y-%m-%d")
-    dominio = "finnhub" + ".io"
-    url = f"https://{dominio}/api/v1/company-news"
+    url = "https://finnhub.io"
     parametri = {"symbol": simbolo, "from": tre_giorni_fa, "to": oggi, "token": api_key}
 
     r = requests.get(url, params=parametri, timeout=5)
