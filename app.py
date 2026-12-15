@@ -210,6 +210,7 @@ def analizza_mercati_settimanali():
     risultati_analisi = []
     records_db = []
     storico_grafici = {}
+    storico_candele[nome] = hist[["Open", "High", "Low", "Close"]].tail(45)
     now_iso = datetime.now(timezone.utc)
 
     for sym, (nome, cat, is_crypto) in assets.items():
