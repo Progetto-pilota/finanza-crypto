@@ -185,6 +185,16 @@ def analizza_mercati_settimanali():
         "FTSEMIB.MI": ("FTSE MIB (Italia)", "Indici Azionari", False),
         "EURUSD=X": ("Cambio EUR/USD", "Valute", False),
         "GC=F": ("Oro (Gold Futures)", "Materie Prime", False),
+                "ENI.MI": ("Eni (ENI.MI)", "Azioni Italia", False),
+        "ISP.MI": ("Intesa Sanpaolo (ISP.MI)", "Azioni Italia", False),
+        "UCG.MI": ("UniCredit (UCG.MI)", "Azioni Italia", False),
+        "RACE.MI": ("Ferrari (RACE.MI)", "Azioni Italia", False),
+        "STLAM.MI": ("Stellantis (STLAM.MI)", "Azioni Italia", False),
+        "LDO.MI": ("Leonardo (LDO.MI)", "Azioni Italia", False),
+        "ASML.AS": ("ASML (ASML.AS)", "Azioni Europa", False),
+        "SAP.DE": ("SAP (SAP.DE)", "Azioni Europa", False),
+        "MC.PA": ("LVMH (MC.PA)", "Azioni Europa", False),
+
     }
 
     risultati_analisi = []
