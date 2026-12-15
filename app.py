@@ -10,6 +10,7 @@ import streamlit as st
 from streamlit_autorefresh import st_autorefresh
 import yfinance as yf
 from motore_analisi import genera_merge_completo, genera_radar_eventi
+import plotly.graph_objects as go
 
 st.set_page_config(
     page_title="Swing & Macro Signal Engine", page_icon="📊", layout="wide"
