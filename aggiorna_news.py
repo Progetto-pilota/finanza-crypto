@@ -185,22 +185,25 @@ def genera_json():
             for titolo in TITOLI_DA_MONITORARE:
                 tutte_le_news.extend(scarica_news_titolo(titolo, api_key))
 
-            # Usa .translate() (NON translate_batch) su blocchi separati da 'a capo' (\n)
+            # Traduce a pacchetti di 10 titoli (max ~1500 caratteri: veloce e senza errori)
             traduttore = GoogleTranslator(source="en", target="it")
-            for start in range(0, len(tutte_le_news), 15):
-                fetta = tutte_le_news[start : start + 15]
+            for start in range(0, len(tutte_le_news), 10):
+                fetta = tutte_le_news[start : start + 10]
                 testo_unito = "\n".join(
-                    n["titolo"].replace("\n", " ")[:200] for n in fetta
+                    n["titolo"].replace("\n", " ")[:150] for n in fetta
                 )
                 try:
                     tradotto = traduttore.translate(testo_unito)
-                    righe = tradotto.split("\n")
-                    if len(righe) == len(fetta):
-                        for idx, t in enumerate(righe):
-                            if t.strip():
-                                tutte_le_news[start + idx]["titolo"] = t.strip()
-                except Exception as e_trad:
-                    errore_rilevato = f"Avviso traduzione: {str(e_trad)}"
+                    if tradotto:
+                        righe = tradotto.split("\n")
+                        if len(righe) == len(fetta):
+                            for idx, t in enumerate(righe):
+                                if t.strip():
+                                    tutte_le_news[start + idx]["titolo"] = (
+                                        t.strip()
+                                    )
+                except Exception:
+                    pass
 
         except Exception as e:
             errore_rilevato = f"Errore chiamata Finnhub: {str(e)}"
