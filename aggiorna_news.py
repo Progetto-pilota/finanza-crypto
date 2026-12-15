@@ -1,55 +1,71 @@
 from datetime import datetime, timedelta
 import json
 import os
-from deep_translator import GoogleTranslator
+from deep_translator import GoogleTranslator, MyMemoryTranslator
 import requests
 import streamlit as st
 
 FILE_OUTPUT = "news_mercati.json"
 TITOLI_DA_MONITORARE = ["AAPL", "NVDA", "MSFT", "TSLA"]
 
-# Inizializza il traduttore Inglese -> Italiano
-traduttore = GoogleTranslator(source="en", target="it")
+def traduci_lista_testi(lista_testi):
+    """Traduce una lista di frasi in blocco usando Google o MyMemory come riserva."""
+    if not lista_testi:
+        return []
 
-def traduci_testo(testo):
-    """Traduce una stringa in italiano gestendo eventuali testi vuoti o errori."""
-    if not testo or not testo.strip():
-        return ""
+    # 1. Prova prima con GoogleTranslator usando la traduzione a blocchi (veloce e meno bloccata)
     try:
-        # Limita a 1500 caratteri per sicurezza e velocità
-        return traduttore.translate(testo[:1500])
+        traduttore_g = GoogleTranslator(source="en", target="it")
+        risultati = traduttore_g.translate_batch(lista_testi)
+        if risultati and risultati[0] != lista_testi[0]:
+            return risultati
     except Exception:
-        return testo  # Se la traduzione fallisce, mantiene l'originale
+        pass
+
+    # 2. Se Google blocca l'IP del server cloud, usa MyMemoryTranslator (molto affidabile su cloud)
+    try:
+        traduttore_m = MyMemoryTranslator(source="en-GB", target="it-IT")
+        return [
+            traduttore_m.translate(t[:450]) if t.strip() else ""
+            for t in lista_testi
+        ]
+    except Exception:
+        return lista_testi  # Mantiene l'originale solo se entrambi falliscono
 
 def ottieni_chiave_api():
-    """Recupera la chiave da st.secrets o dalle variabili d'ambiente."""
     if "FINNHUB_API_KEY" in st.secrets:
         return st.secrets["FINNHUB_API_KEY"].strip()
     return os.environ.get("FINNHUB_API_KEY", "").strip()
 
 def scarica_news_generali(categoria, api_key):
-    """Scarica e traduce notizie macro/mercati ('general') o crypto ('crypto')."""
     url = "https://" + "finnhub.io/api/v1/news"
     parametri = {"category": categoria, "token": api_key}
     r = requests.get(url, params=parametri, timeout=10)
     r.raise_for_status()
-    dati = r.json()
+    dati = r.json()[:15]
+
+    titoli_en = [item.get("headline", "") for item in dati]
+    riassunti_en = [item.get("summary", "")[:400] for item in dati]
+
+    titoli_it = traduci_lista_testi(titoli_en)
+    riassunti_it = traduci_lista_testi(riassunti_en)
 
     risultati = []
-    for item in dati[:15]:  # Ultime 15 notizie per categoria per velocizzare la traduzione
+    for i, item in enumerate(dati):
         risultati.append({
             "asset_riferimento": categoria.upper(),
             "data": datetime.fromtimestamp(item.get("datetime", 0)).strftime(
                 "%Y-%m-%d %H:%M"
             ),
             "fonte": item.get("source"),
-            "titolo": traduci_testo(item.get("headline", "")),
-            "riassunto": traduci_testo(item.get("summary", "")),
+            "titolo": titoli_it[i] if i < len(titoli_it) else titoli_en[i],
+            "riassunto": (
+                riassunti_it[i] if i < len(riassunti_it) else riassunti_en[i]
+            ),
         })
     return risultati
 
 def scarica_news_titolo(simbolo, api_key):
-    """Scarica e traduce notizie specifiche di un singolo titolo degli ultimi 3 giorni."""
     oggi = datetime.now().strftime("%Y-%m-%d")
     tre_giorni_fa = (datetime.now() - timedelta(days=3)).strftime("%Y-%m-%d")
     url = "https://" + "finnhub.io/api/v1/company-news"
@@ -62,18 +78,26 @@ def scarica_news_titolo(simbolo, api_key):
 
     r = requests.get(url, params=parametri, timeout=10)
     r.raise_for_status()
-    dati = r.json()
+    dati = r.json()[:5]
+
+    titoli_en = [item.get("headline", "") for item in dati]
+    riassunti_en = [item.get("summary", "")[:400] for item in dati]
+
+    titoli_it = traduci_lista_testi(titoli_en)
+    riassunti_it = traduci_lista_testi(riassunti_en)
 
     risultati = []
-    for item in dati[:5]:  # Ultime 5 notizie per singolo titolo
+    for i, item in enumerate(dati):
         risultati.append({
             "asset_riferimento": simbolo,
             "data": datetime.fromtimestamp(item.get("datetime", 0)).strftime(
                 "%Y-%m-%d %H:%M"
             ),
             "fonte": item.get("source"),
-            "titolo": traduci_testo(item.get("headline", "")),
-            "riassunto": traduci_testo(item.get("summary", "")),
+            "titolo": titoli_it[i] if i < len(titoli_it) else titoli_en[i],
+            "riassunto": (
+                riassunti_it[i] if i < len(riassunti_it) else riassunti_en[i]
+            ),
         })
     return risultati
 
