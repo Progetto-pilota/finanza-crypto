@@ -154,6 +154,38 @@ MAPPA_ASSET = {
     "META (Meta)": ["meta", "facebook", "instagram", "zuckerberg"],
     "GOOGL (Alphabet)": ["google", "alphabet", "gemini", "youtube"],
 }
+def valuta_chiusura_posizione(posizione, prezzo_attuale, segnale_tecnico, sentiment_news):
+    """
+    posizione: dict (es. {'asset': 'BTC', 'tipo': 'LONG', 'prezzo_apertura': 65000, 'qty': 0.1})
+    segnale_tecnico: str ('RIALZO', 'RIBASSO', 'NEUTRO')
+    sentiment_news: float (da -1.0 a +1.0, calcolato da aggiorna_news.py)
+    """
+    tipo = posizione['tipo']
+    prezzo_ingresso = posizione['prezzo_apertura']
+    
+    # Calcolo variazione percentuale attuale
+    variazione_pct = ((prezzo_attuale - prezzo_ingresso) / prezzo_ingresso) * 100
+    if tipo == 'SHORT':
+        variazione_pct = -variazione_pct
+
+    # 1. Protezione rigida (Stop Loss / Take Profit)
+    if variazione_pct <= -3.0:
+        return True, f"Stop Loss raggiunto ({variazione_pct:.2f}%)"
+    if variazione_pct >= 6.0:
+        return True, f"Take Profit raggiunto ({variazione_pct:.2f}%)"
+
+    # 2. Chiusura intelligente su inversione prevista (Tecnica + News)
+    if tipo == 'LONG':
+        # Chiudi se i grafici virano al ribasso E le news sono negative (o fortemente negative da sole)
+        if (segnale_tecnico == 'RIBASSO' and sentiment_news < -0.1) or sentiment_news <= -0.5:
+            return True, "Inversione ribassista prevista da analisi e news"
+            
+    elif tipo == 'SHORT':
+        # Chiudi se i grafici virano al rialzo E le news sono positive
+        if (segnale_tecnico == 'RIALZO' and sentiment_news > 0.1) or sentiment_news >= 0.5:
+            return True, "Inversione rialzista prevista da analisi e news"
+
+    return False, "Mantieni"
 
 
 def individua_titoli_collegati(titolo, riassunto, asset_base):
