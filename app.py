@@ -10,6 +10,7 @@ from sqlalchemy import create_engine, text
 import streamlit as st
 from streamlit_autorefresh import st_autorefresh
 import yfinance as yf
+from motore_analisi import valuta_chiusura_posizione
 
 st.set_page_config(
     page_title="Swing & Macro Signal Engine", page_icon="📊", layout="wide"
@@ -722,3 +723,24 @@ if tutte_news:
                 f"**`[{n['asset_riferimento']}]`** {n['titolo']} *({n['data']}"
                 f" - {n.get('fonte', '')})*"
             )
+
+# Esempio di controllo automatico al ricaricamento / tick di Streamlit
+posizioni_rimaste = []
+
+for pos in st.session_state.get("posizioni_aperte", []):
+    asset = pos["asset"]
+    prezzo_live = prezzi_correnti[asset]
+    segnale = segnali_tecnici[asset]       # Output di motore_analisi.py
+    sentiment = punteggi_news[asset]       # Output di aggiorna_news.py
+
+    deve_chiudere, motivo = valuta_chiusura_posizione(pos, prezzo_live, segnale, sentiment)
+
+    if deve_chiudere:
+        pos["prezzo_chiusura"] = prezzo_live
+        pos["motivo"] = motivo
+        st.session_state.storico_operazioni.append(pos)
+        st.toast(f"Chiusa posizione {pos['tipo']} su {asset}: {motivo}")
+    else:
+        posizioni_rimaste.append(pos)
+
+st.session_state.posizioni_aperte = posizioni_rimaste
