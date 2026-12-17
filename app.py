@@ -10,7 +10,7 @@ from sqlalchemy import create_engine, text
 import streamlit as st
 from streamlit_autorefresh import st_autorefresh
 import yfinance as yf
-from motore_analisi import valuta_chiusura_posizione
+from aggiorna_news import valuta_chiusura_posizione
 
 st.set_page_config(
     page_title="Swing & Macro Signal Engine", page_icon="📊", layout="wide"
